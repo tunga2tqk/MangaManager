@@ -23,6 +23,7 @@ import { ChapterCell } from '@/components/MangaDetailModal';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAppData } from '@/contexts/AppDataContext';
 import { INITIAL_SERIES } from '@/constants/seedData';
+import { normalizeSeriesList } from '@/utils/groupOps';
 import type { AttributeGroup, MangaSeries, Chapter, SpecialChapter } from '@/types';
 
 // Helper to parse a CSV line, handling quotes and commas properly
@@ -128,7 +129,9 @@ function mapToMangaSeries(item: any, idx: number): MangaSeries {
     specialChapters: specialChapters.length > 0 ? specialChapters : undefined,
     tags: Array.isArray(item.tags) ? item.tags : [],
     coverImageUri: item.coverImageUri,
-    galleryImageUris: Array.isArray(item.galleryImageUris) ? item.galleryImageUris : undefined
+    galleryImageUris: Array.isArray(item.galleryImageUris) ? item.galleryImageUris : undefined,
+    parentId: typeof item.parentId === 'string' ? item.parentId : null,
+    isGroup: item.isGroup === true,
   };
 }
 
@@ -202,7 +205,7 @@ export default function SettingsScreen() {
                   merged.push(imported);
                 }
               });
-              return merged;
+              return normalizeSeriesList(merged);
             });
             addHistory('Imported from file', `Trộn ${importedList.length} bộ truyện từ file ${formatName}`);
             Alert.alert('Thành công', `Đã nhập thành công ${importedList.length} bộ truyện từ file!`);
@@ -221,7 +224,7 @@ export default function SettingsScreen() {
                   text: 'Xác nhận xóa & ghi đè',
                   style: 'destructive',
                   onPress: () => {
-                    setSeriesList(importedList);
+                    setSeriesList(normalizeSeriesList(importedList));
                     if (importedGroups && importedGroups.length > 0) {
                       setAttributeGroups(importedGroups);
                     }

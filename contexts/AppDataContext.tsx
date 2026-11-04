@@ -8,6 +8,13 @@ import { useMangaData, type ChangeHistoryEntry } from '@/hooks/useMangaData';
 import { loadDataFromFile } from '@/hooks/use-auto-save';
 import { DEFAULT_BACKUP_ENDPOINT } from '@/services/authService';
 import type { AttributeGroup, MangaSeries } from '@/types';
+import {
+  normalizeSeriesList,
+  type CreateGroupResult,
+  type DeleteSeriesResult,
+  type DetachResult,
+  type MoveResult,
+} from '@/utils/groupOps';
 
 const BACKUP_SETTINGS_FILE =
   FileSystem.documentDirectory + 'mangamanager-backup-settings.json';
@@ -20,10 +27,26 @@ interface AppDataContextValue {
   setChangeHistory: React.Dispatch<React.SetStateAction<ChangeHistoryEntry[]>>;
   attributeGroups: AttributeGroup[];
   setAttributeGroups: React.Dispatch<React.SetStateAction<AttributeGroup[]>>;
+  addGroup: (name: string) => void;
+  removeGroup: (groupId: string) => void;
+  addTagToGroup: (groupId: string, tag: string) => void;
+  removeTagFromGroup: (groupId: string, tag: string) => void;
   dataLoaded: boolean;
   saveError: string | null;
   addHistory: (action: string, details?: string, series?: MangaSeries) => void;
   resetToSeed: () => void;
+  getGroups: () => MangaSeries[];
+  getChildren: (parentId: string) => MangaSeries[];
+  getDescendants: (parentId: string) => MangaSeries[];
+  getRootSeries: () => MangaSeries[];
+  getAncestors: (seriesId: string) => MangaSeries[];
+  getPath: (seriesId: string) => MangaSeries[];
+  createGroup: (name: string) => CreateGroupResult;
+  moveIntoGroup: (seriesId: string, groupId: string, options?: { force?: boolean }) => MoveResult;
+  addChildToGroup: (groupId: string, seriesId: string, options?: { force?: boolean }) => MoveResult;
+  detachFromGroup: (seriesId: string) => DetachResult;
+  deleteSeries: (seriesId: string, options: { deleteChildren: boolean }) => DeleteSeriesResult;
+  isCyclic: (seriesId: string, newParentId: string) => boolean;
   sizeMultiplier: number;
   handleSizeChange: (value: number) => void;
   backupEndpoint: string;
@@ -48,10 +71,26 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     setChangeHistory,
     attributeGroups,
     setAttributeGroups,
+    addGroup,
+    removeGroup,
+    addTagToGroup,
+    removeTagFromGroup,
     dataLoaded,
     saveError,
     addHistory,
     resetToSeed,
+    getGroups,
+    getChildren,
+    getDescendants,
+    getRootSeries,
+    getAncestors,
+    getPath,
+    createGroup,
+    moveIntoGroup,
+    addChildToGroup,
+    detachFromGroup,
+    deleteSeries,
+    isCyclic,
   } = useMangaData();
 
   const { user, syncUserToGoogleSheets } = useAuth();
@@ -282,7 +321,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
             text: 'Khôi phục',
             style: 'destructive',
             onPress: () => {
-              setSeriesList(restoredSeries);
+              setSeriesList(normalizeSeriesList(restoredSeries));
               setChangeHistory(Array.isArray(restoredHistory) ? restoredHistory : []);
               if (Array.isArray(restoredGroups) && restoredGroups.length > 0) {
                 setAttributeGroups(restoredGroups);
@@ -311,10 +350,26 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     setChangeHistory,
     attributeGroups,
     setAttributeGroups,
+    addGroup,
+    removeGroup,
+    addTagToGroup,
+    removeTagFromGroup,
     dataLoaded,
     saveError,
     addHistory,
     resetToSeed,
+    getGroups,
+    getChildren,
+    getDescendants,
+    getRootSeries,
+    getAncestors,
+    getPath,
+    createGroup,
+    moveIntoGroup,
+    addChildToGroup,
+    detachFromGroup,
+    deleteSeries,
+    isCyclic,
     sizeMultiplier,
     handleSizeChange,
     backupEndpoint,

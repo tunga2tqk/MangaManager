@@ -30,4 +30,6 @@ export interface MangaSeries {
   specialChapters?: SpecialChapter[];
   coverImageUri?: string;
   galleryImageUris?: string[];
+  parentId?: string | null; // id bộ lớn chứa bộ này; null/undefined = bộ độc lập
+  isGroup?: boolean; // true = bộ lớn (container)
 }

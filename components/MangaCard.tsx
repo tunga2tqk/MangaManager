@@ -36,6 +36,8 @@ interface MangaCardProps {
   seriesCoverSize: number;
   nameFontSize: number;
   infoLevel: SeriesInfoLevel;
+  childCount?: number;
+  pathText?: string;
   onPress: () => void;
   onLongPress: () => void;
 }
@@ -47,12 +49,17 @@ export default function MangaCard({
   seriesCoverSize,
   nameFontSize,
   infoLevel,
+  childCount,
+  pathText,
   onPress,
   onLongPress,
 }: MangaCardProps) {
   const owned = getOwnedCount(series);
   const total = getTrackedCount(series);
   const status = getSeriesStatus(series);
+  const hasChildren = (childCount ?? 0) > 0;
+  const hasOwnChapters = series.chapters.length > 0 || (series.specialChapters || []).length > 0;
+  const isContainer = series.isGroup === true;
 
   return (
     <Pressable
@@ -72,36 +79,60 @@ export default function MangaCard({
         {series.coverImageUri ? (
           <Image source={{ uri: series.coverImageUri }} style={styles.seriesCoverImage} />
         ) : (
-          <Ionicons name="library" size={Math.round(seriesCoverSize * 0.5)} color="#6366f1" />
+          <Ionicons
+            name={isContainer || hasChildren ? 'folder' : 'library'}
+            size={Math.round(seriesCoverSize * 0.5)}
+            color="#6366f1"
+          />
         )}
       </View>
       <Text style={[styles.seriesName, { fontSize: nameFontSize }]} numberOfLines={2}>
         {series.name}
       </Text>
-      {infoLevel === 'full' && (
-        <View style={styles.seriesMeta}>
-          <View style={styles.tagBadge}>
-            <Ionicons name="pricetag" size={12} color="#6366f1" />
-            <Text style={styles.tagText}>{(series.tags || []).slice(0, 1).join(', ') || 'Khác'}</Text>
-          </View>
-          <Text style={styles.progressText}>
-            {owned}/{total} tập
-          </Text>
-        </View>
-      )}
-      {infoLevel === 'medium' && (
-        <Text style={[styles.progressText, styles.progressStandalone]}>
-          {owned}/{total} tập
+      {pathText ? (
+        <Text style={styles.seriesPathText} numberOfLines={1}>
+          {pathText}
         </Text>
-      )}
-      <View
-        style={[
-          styles.seriesStatusBar,
-          status === 'completed' && { backgroundColor: STATUS_COLORS.owned },
-          status === 'collecting' && { backgroundColor: '#f59e0b' },
-          status === 'none' && { backgroundColor: STATUS_COLORS.missing },
-        ]}
-      />
+      ) : null}
+      {hasChildren ? (
+        <View style={styles.groupInfo}>
+          <Ionicons name="folder" size={12} color="#6366f1" />
+          <Text style={styles.groupChildText}>{childCount ?? 0} bộ nhỏ</Text>
+          {isContainer && (
+            <View style={styles.groupBadge}>
+              <Text style={styles.groupBadgeText}>Bộ lớn</Text>
+            </View>
+          )}
+        </View>
+      ) : null}
+      {hasOwnChapters ? (
+        <>
+          {infoLevel === 'full' && (
+            <View style={styles.seriesMeta}>
+              <View style={styles.tagBadge}>
+                <Ionicons name="pricetag" size={12} color="#6366f1" />
+                <Text style={styles.tagText}>{(series.tags || []).slice(0, 1).join(', ') || 'Khác'}</Text>
+              </View>
+              <Text style={styles.progressText}>
+                {owned}/{total} tập
+              </Text>
+            </View>
+          )}
+          {infoLevel === 'medium' && (
+            <Text style={[styles.progressText, styles.progressStandalone]}>
+              {owned}/{total} tập
+            </Text>
+          )}
+          <View
+            style={[
+              styles.seriesStatusBar,
+              status === 'completed' && { backgroundColor: STATUS_COLORS.owned },
+              status === 'collecting' && { backgroundColor: '#f59e0b' },
+              status === 'none' && { backgroundColor: STATUS_COLORS.missing },
+            ]}
+          />
+        </>
+      ) : null}
     </Pressable>
   );
 }
@@ -168,5 +199,36 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
     backgroundColor: '#e2e8f0',
+  },
+  groupInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: 8,
+  },
+  groupChildText: {
+    fontSize: 11,
+    color: '#64748b',
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  seriesPathText: {
+    fontSize: 10,
+    color: '#94a3b8',
+    fontStyle: 'italic',
+    marginBottom: 6,
+  },
+  groupBadge: {
+    backgroundColor: '#eef2ff',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    marginLeft: 'auto',
+    flexShrink: 0,
+  },
+  groupBadgeText: {
+    fontSize: 10,
+    color: '#6366f1',
+    fontWeight: '700',
   },
 });

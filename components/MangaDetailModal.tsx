@@ -21,7 +21,11 @@ interface MangaDetailModalProps {
   chapterFilter: ChapterFilter;
   filteredChapters: Chapter[];
   chapterFontSize: number;
+  path?: MangaSeries[];
+  children?: MangaSeries[];
   onBack: () => void;
+  onBreadcrumbPress?: (id: string) => void;
+  onChildPress?: (id: string) => void;
   onCoverPress: (uri: string | null) => void;
   onOpenGallery: () => void;
   onFilterChange: (filter: ChapterFilter) => void;
@@ -114,7 +118,11 @@ export default function MangaDetailModal({
   chapterFilter,
   filteredChapters,
   chapterFontSize,
+  path,
+  children,
   onBack,
+  onBreadcrumbPress,
+  onChildPress,
   onCoverPress,
   onOpenGallery,
   onFilterChange,
@@ -123,6 +131,8 @@ export default function MangaDetailModal({
   onChapterPress,
   onSpecialPress,
 }: MangaDetailModalProps) {
+  const isGroup = series.isGroup === true;
+
   return (
     <>
       <View style={styles.detailHeader}>
@@ -144,25 +154,27 @@ export default function MangaDetailModal({
         <View style={styles.detailHeaderContent}>
           <View style={styles.detailTitleRow}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, justifyContent: 'flex-end' }}>
-              <View style={styles.chapterFilterBar}>
-                {([
-                  { key: 'all', label: 'Tất cả' },
-                  { key: 'owned', label: 'Đã có' },
-                  { key: 'missing', label: 'Chưa có' },
-                ] as { key: ChapterFilter; label: string }[]).map(({ key, label }) => (
-                  <Pressable
-                    key={key}
-                    style={[
-                      styles.chapterFilterBtn,
-                      chapterFilter === key && styles.chapterFilterBtnActive,
-                    ]}
-                    onPress={() => onFilterChange(key)}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                      <Text style={[styles.chapterFilterBtnText, chapterFilter === key && styles.chapterFilterBtnTextActive]}>{label}</Text>
-                    </View>
-                  </Pressable>
-                ))}
-              </View>
+              {!isGroup && (
+                <View style={styles.chapterFilterBar}>
+                  {([
+                    { key: 'all', label: 'Tất cả' },
+                    { key: 'owned', label: 'Đã có' },
+                    { key: 'missing', label: 'Chưa có' },
+                  ] as { key: ChapterFilter; label: string }[]).map(({ key, label }) => (
+                    <Pressable
+                      key={key}
+                      style={[
+                        styles.chapterFilterBtn,
+                        chapterFilter === key && styles.chapterFilterBtnActive,
+                      ]}
+                      onPress={() => onFilterChange(key)}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Text style={[styles.chapterFilterBtnText, chapterFilter === key && styles.chapterFilterBtnTextActive]}>{label}</Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
 
               <Pressable onPress={() => onDelete(series.id)} style={{ padding: 6 }}>
                 <Ionicons name="trash-outline" size={22} color="#ef4444" />
@@ -170,24 +182,50 @@ export default function MangaDetailModal({
             </View>
           </View>
 
-          <Text style={styles.detailSubtitle}>{owned}/{total} tập · {(series.tags || []).join(', ')}</Text>
+          {!isGroup && (
+            <Text style={styles.detailSubtitle}>{owned}/{total} tập · {(series.tags || []).join(', ')}</Text>
+          )}
         </View>
       </View>
 
-      <View style={styles.legendRow}>
-        <View style={styles.legendItem}>
-          <View style={[styles.legendDot, { backgroundColor: STATUS_COLORS.missing }]} />
-          <Text style={styles.legendText}>Chưa có</Text>
+      {(path && path.length > 1) ? (
+        <ScrollView
+          horizontal
+          style={styles.breadcrumbBar}
+          contentContainerStyle={styles.breadcrumbContent}
+          showsHorizontalScrollIndicator={false}>
+          {path.map((node, idx) => {
+            const isLast = idx === path.length - 1;
+            return (
+              <View key={node.id} style={styles.breadcrumbItem}>
+                {idx > 0 && <Ionicons name="chevron-forward" size={14} color="#94a3b8" />}
+                <Pressable disabled={isLast} onPress={() => !isLast && onBreadcrumbPress?.(node.id)}>
+                  <Text style={[styles.breadcrumbText, isLast && styles.breadcrumbTextCurrent]}>
+                    {node.name}
+                  </Text>
+                </Pressable>
+              </View>
+            );
+          })}
+        </ScrollView>
+      ) : null}
+
+      {!isGroup && (
+        <View style={styles.legendRow}>
+          <View style={styles.legendItem}>
+            <View style={[styles.legendDot, { backgroundColor: STATUS_COLORS.missing }]} />
+            <Text style={styles.legendText}>Chưa có</Text>
+          </View>
+          <View style={styles.legendItem}>
+            <View style={[styles.legendDot, { backgroundColor: STATUS_COLORS.owned }]} />
+            <Text style={styles.legendText}>Đã có</Text>
+          </View>
+          <Pressable style={styles.addSpecialButton} onPress={onAddSpecial}>
+            <Ionicons name="add" size={16} color="#4338ca" />
+            <Text style={styles.addSpecialButtonText}>Thêm tập đặc biệt</Text>
+          </Pressable>
         </View>
-        <View style={styles.legendItem}>
-          <View style={[styles.legendDot, { backgroundColor: STATUS_COLORS.owned }]} />
-          <Text style={styles.legendText}>Đã có</Text>
-        </View>
-        <Pressable style={styles.addSpecialButton} onPress={onAddSpecial}>
-          <Ionicons name="add" size={16} color="#4338ca" />
-          <Text style={styles.addSpecialButtonText}>Thêm tập đặc biệt</Text>
-        </Pressable>
-      </View>
+      )}
 
       <ScrollView
         style={styles.gridList}
@@ -245,6 +283,25 @@ export default function MangaDetailModal({
               })}
             </View>
           </View>
+        )}
+
+        {(children && children.length > 0) && (
+          <View style={styles.childrenSection}>
+            <Text style={styles.childrenTitle}>Bộ nhỏ ({children.length})</Text>
+            <View style={styles.childrenList}>
+              {children.map((child) => (
+                <Pressable key={child.id} style={styles.childRow} onPress={() => onChildPress?.(child.id)}>
+                  <Ionicons name={child.isGroup === true ? 'folder' : 'library'} size={18} color="#6366f1" />
+                  <Text style={styles.childRowName} numberOfLines={1}>{child.name}</Text>
+                  <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        )}
+
+        {isGroup && (!children || children.length === 0) && (
+          <Text style={styles.childrenEmptyHint}>Chưa có bộ nhỏ, nhấn tên để thêm</Text>
         )}
       </ScrollView>
     </>
@@ -451,6 +508,69 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     color: '#fff',
+  },
+  breadcrumbBar: {
+    flexGrow: 0,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
+  },
+  breadcrumbContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: GRID_PADDING,
+    paddingVertical: 8,
+  },
+  breadcrumbItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  breadcrumbText: {
+    fontSize: 13,
+    color: '#6366f1',
+    fontWeight: '600',
+    paddingVertical: 4,
+    paddingHorizontal: 2,
+  },
+  breadcrumbTextCurrent: {
+    color: '#1e293b',
+  },
+  childrenSection: {
+    marginTop: 24,
+  },
+  childrenTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#475569',
+    marginBottom: 8,
+  },
+  childrenList: {
+    gap: 8,
+  },
+  childRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  childRowName: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#1e293b',
+  },
+  childrenEmptyHint: {
+    fontSize: 13,
+    color: '#94a3b8',
+    fontStyle: 'italic',
+    paddingVertical: 24,
+    textAlign: 'center',
   },
 });
 

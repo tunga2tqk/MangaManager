@@ -167,6 +167,13 @@ export const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.4)',
     justifyContent: 'flex-end',
   },
+  modalBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
   modalContent: {
     backgroundColor: '#fff',
     borderTopLeftRadius: 20,
@@ -179,6 +186,92 @@ export const styles = StyleSheet.create({
     // SafeAreaView (edges bottom) sẽ cộng thêm inset bottom của hệ thống vào giá trị này.
     paddingBottom: 24,
   },
+  groupPickerContent: {
+    // Chừa khoảng đáy cho thanh điều hướng 3 nút (giống createModalContent).
+    paddingBottom: 24,
+  },
+  groupSection: {
+    marginTop: 16,
+  },
+  groupCurrentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#f8fafc',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 6,
+  },
+  groupCurrentText: {
+    flex: 1,
+    fontSize: 14,
+    color: '#1e293b',
+    fontWeight: '600',
+  },
+  groupActionRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
+  },
+  groupActionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#eef2ff',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#c7d2fe',
+    paddingVertical: 10,
+    minHeight: 44,
+  },
+  groupActionBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#4338ca',
+  },
+  groupDetachBtn: {
+    backgroundColor: '#fef2f2',
+    borderColor: '#fecaca',
+  },
+  groupDetachBtnText: {
+    color: '#dc2626',
+  },
+  groupChildCountText: {
+    fontSize: 13,
+    color: '#64748b',
+    fontWeight: '600',
+    marginTop: 12,
+  },
+  childRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#f8fafc',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 6,
+  },
+  childRowName: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#1e293b',
+  },
+  childEmptyText: {
+    fontSize: 13,
+    color: '#94a3b8',
+    fontStyle: 'italic',
+    paddingVertical: 8,
+  },
+
   modalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -544,6 +637,12 @@ export const styles = StyleSheet.create({
     color: '#64748b',
     fontWeight: '600',
     marginBottom: 8,
+  },
+  searchSeriesPath: {
+    fontSize: 11,
+    color: '#94a3b8',
+    fontStyle: 'italic',
+    marginBottom: 4,
   },
   searchChapterList: {
     gap: 8,

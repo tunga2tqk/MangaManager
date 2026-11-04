@@ -26,7 +26,9 @@ export default function StatsScreen() {
   const { seriesList } = useAppData();
 
   const stats = useMemo(() => {
-    const rows: SeriesStat[] = (seriesList ?? []).map((series) => {
+    const rows: SeriesStat[] = (seriesList ?? [])
+      .filter((series) => series.isGroup !== true)
+      .map((series) => {
       const owned = getOwnedCount(series);
       const total = getTrackedCount(series);
       const percent = total > 0 ? Math.round((owned / total) * 100) : 0;

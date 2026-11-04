@@ -1,5 +1,8 @@
 import MangaCard, { getOwnedCount, getSeriesStatus, getTrackedCount } from '@/components/MangaCard';
 import MangaDetailModal, { ChapterCell, STATUS_COLORS, type ChapterFilter } from '@/components/MangaDetailModal';
+import FilterModal from '@/components/FilterModal';
+import SeriesPickerModal from '@/components/SeriesPickerModal';
+import ImageCropper from '@/components/ImageCropper';
 import {
   CELL_SIZE,
   GRID_GAP,
@@ -14,6 +17,14 @@ import {
 import { useAppData } from '@/contexts/AppDataContext';
 import type { AttributeGroup, Chapter, ChapterStatus, MangaSeries } from '@/types';
 import { filterChaptersByTags, tagsMatch } from '@/utils/tags';
+import {
+  applyGroupDraft,
+  generateId,
+  getEligibleChildren,
+  getEligibleParents,
+  getPath,
+  groupErrorToMessage,
+} from '@/utils/groupOps';
 import { Ionicons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
@@ -47,12 +58,18 @@ export default function HomeScreen() {
     setSeriesList,
     attributeGroups,
     setAttributeGroups,
+    addGroup,
+    removeGroup,
+    addTagToGroup,
+    removeTagFromGroup,
+    getChildren,
     saveError,
     addHistory,
     sizeMultiplier,
   } = useAppData();
   const [screen, setScreen] = useState<Screen>('main');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detailStack, setDetailStack] = useState<string[]>([]);
 
   // Lưu vị trí cuộn của danh sách lưới chính để phục hồi khi đóng màn hình chi tiết
   const scrollOffsetRef = useRef(0);
@@ -83,6 +100,7 @@ export default function HomeScreen() {
   const [specialChapterNames, setSpecialChapterNames] = useState('');
   const [showGalleryModal, setShowGalleryModal] = useState(false);
   const [selectedImageUri, setSelectedImageUri] = useState<string | null>(null);
+  const [cropSource, setCropSource] = useState<{ uri: string; width: number; height: number } | null>(null);
   const [showQuantityModal, setShowQuantityModal] = useState(false);
   const [quantityChapterNumber, setQuantityChapterNumber] = useState<number | null>(null);
   const [quantityTargetType, setQuantityTargetType] = useState<'regular' | 'special'>('regular');
@@ -92,6 +110,15 @@ export default function HomeScreen() {
   const [formGroupValues, setFormGroupValues] = useState<{ [groupId: string]: string }>({});
   const [openGroupDropdownId, setOpenGroupDropdownId] = useState<string | null>(null);
   const [expandedGroupIds, setExpandedGroupIds] = useState<string[]>([]);
+
+  // Nháp cho mục "Thuộc bộ" / "Bộ nhỏ" trong modal chỉnh sửa
+  const [formGroupId, setFormGroupId] = useState<string | null>(null);
+  const [formNewGroupName, setFormNewGroupName] = useState('');
+  const [formIsGroup, setFormIsGroup] = useState(false);
+  const [formOriginalParentId, setFormOriginalParentId] = useState<string | null>(null);
+  const [formAddedChildIds, setFormAddedChildIds] = useState<string[]>([]);
+  const [formRemovedChildIds, setFormRemovedChildIds] = useState<string[]>([]);
+  const [pickerMode, setPickerMode] = useState<'parent' | 'child' | null>(null);
 
   // Kích thước icon động dựa trên sizeMultiplier (1-10)
   // sizeMultiplier = 5 là kích thước mặc định (100%)
@@ -105,6 +132,69 @@ export default function HomeScreen() {
   const nameFontSize = baseFontSize + 5;
   const chapterFontSize = baseFontSize;
 
+  // Số con trực tiếp của mỗi bộ (để hiển thị "N bộ nhỏ" mà không gọi getChildren cho từng thẻ).
+  const childCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const s of seriesList) {
+      if (s.parentId) map[s.parentId] = (map[s.parentId] ?? 0) + 1;
+    }
+    return map;
+  }, [seriesList]);
+
+  // Danh sách bộ con trong nháp (con hiện có trừ con bị gỡ, cộng con thêm).
+  const formChildren = useMemo(() => {
+    if (!editingSeriesId) return [] as MangaSeries[];
+    const removedSet = new Set(formRemovedChildIds);
+    const result: MangaSeries[] = [];
+    for (const c of getChildren(editingSeriesId)) {
+      if (!removedSet.has(c.id)) result.push(c);
+    }
+    for (const id of formAddedChildIds) {
+      const s = seriesList.find((x) => x.id === id);
+      if (s && !result.some((r) => r.id === id)) result.push(s);
+    }
+    return result.sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }));
+  }, [editingSeriesId, seriesList, formRemovedChildIds, formAddedChildIds]);
+
+  // Bộ đủ điều kiện làm cha (trừ chính nó và mọi con cháu, kể cả con đang thêm trong nháp).
+  const parentCandidates = useMemo(() => {
+    if (!editingSeriesId) return [] as MangaSeries[];
+    return getEligibleParents(editingSeriesId, seriesList, formAddedChildIds);
+  }, [editingSeriesId, seriesList, formAddedChildIds]);
+
+  // Bộ đủ điều kiện làm con (trừ chính nó, tổ tiên, cha đang chọn trong nháp, và con hiện có).
+  const childCandidates = useMemo(() => {
+    if (!editingSeriesId) return [] as MangaSeries[];
+    return getEligibleChildren(editingSeriesId, seriesList, {
+      draftParentId: formGroupId,
+      removedChildIds: formRemovedChildIds,
+      addedChildIds: formAddedChildIds,
+    });
+  }, [editingSeriesId, seriesList, formGroupId, formRemovedChildIds, formAddedChildIds]);
+
+  // "Đang lọc" = đang lọc theo tag. Tìm kiếm đi nhánh renderSearchResults riêng nên không tính ở đây.
+  const isFiltering = selectedFilterTags.length > 0 || tagFilter !== 'all';
+
+  // Đường dẫn "thuộc X › Y" cho một bộ (bỏ chính nó); null nếu bộ ở gốc.
+  const pathTextFor = (id: string): string | null => {
+    const path = getPath(id, seriesList);
+    if (path.length <= 1) return null;
+    return `thuộc ${path.slice(0, -1).map((s) => s.name).join(' › ')}`;
+  };
+
+  // Breadcrumb và danh sách con của bộ đang xem chi tiết (suy trực tiếp từ seriesList).
+  const detailPath = useMemo(
+    () => (selectedId ? getPath(selectedId, seriesList) : []),
+    [selectedId, seriesList],
+  );
+
+  const detailChildren = useMemo(() => {
+    if (!selectedId) return [] as MangaSeries[];
+    return getChildren(selectedId)
+      .slice()
+      .sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }));
+  }, [selectedId, seriesList]);
+
   const copyImageToAppStorage = async (uri: string) => {
     const extension = uri.split('.').pop()?.split('?')[0] || 'jpg';
     const destination = `${FileSystem.documentDirectory}manga-image-${Date.now()}.${extension}`;
@@ -112,20 +202,8 @@ export default function HomeScreen() {
     return destination;
   };
 
-  const pickSeriesImage = async (kind: 'cover' | 'gallery') => {
-    if (!selectedId) return;
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Cần quyền truy cập ảnh', 'Hãy cho phép ứng dụng truy cập thư viện ảnh để chọn ảnh.');
-      return;
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      quality: 0.85,
-    });
-    if (result.canceled || !result.assets[0]?.uri) return;
-    const storedUri = await copyImageToAppStorage(result.assets[0].uri);
+  const savePickedImage = async (kind: 'cover' | 'gallery', uri: string) => {
+    const storedUri = await copyImageToAppStorage(uri);
     setSeriesList((prev) => prev.map((series) => {
       if (series.id !== selectedId) return series;
       if (kind === 'cover') return { ...series, coverImageUri: storedUri };
@@ -137,6 +215,58 @@ export default function HomeScreen() {
       return { ...series, galleryImageUris: [...gallery, storedUri] };
     }));
     setSelectedImageUri(storedUri);
+  };
+
+  const resolveImageSize = (uri: string, width?: number, height?: number) =>
+    new Promise<{ width: number; height: number }>((resolve) => {
+      if (width && height) {
+        resolve({ width, height });
+        return;
+      }
+      Image.getSize(
+        uri,
+        (w, h) => resolve({ width: w, height: h }),
+        () => resolve({ width: 0, height: 0 }),
+      );
+    });
+
+  const pickSeriesImage = async (kind: 'cover' | 'gallery') => {
+    if (!selectedId) return;
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Cần quyền truy cập ảnh', 'Hãy cho phép ứng dụng truy cập thư viện ảnh để chọn ảnh.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: false,
+      quality: 1,
+    });
+    if (result.canceled || !result.assets[0]?.uri) return;
+    const asset = result.assets[0];
+
+    if (kind === 'gallery') {
+      await savePickedImage('gallery', asset.uri);
+      return;
+    }
+
+    const { width, height } = await resolveImageSize(asset.uri, asset.width, asset.height);
+    if (width <= 0 || height <= 0) {
+      Alert.alert('Không đọc được ảnh', 'Không thể xác định kích thước ảnh. Vui lòng chọn ảnh khác.');
+      return;
+    }
+    setCropSource({ uri: asset.uri, width, height });
+  };
+
+  const handleCropConfirm = async (resultUri: string) => {
+    setCropSource(null);
+    await savePickedImage('cover', resultUri);
+    // Dọn file tạm do expo-image-manipulator tạo (best effort).
+    try {
+      await FileSystem.deleteAsync(resultUri, { idempotent: true });
+    } catch {
+      // bỏ qua lỗi dọn dẹp
+    }
   };
 
   const removeSeriesImage = (kind: 'cover' | 'gallery', uri?: string) => {
@@ -175,6 +305,7 @@ export default function HomeScreen() {
   const goToMainScreen = useCallback(() => {
     setScreen('main');
     setSelectedId(null);
+    setDetailStack([]);
     setShowCreateModal(false);
     setShowFilterModal(false);
     // Phục hồi vị trí cuộn sau khi overlay chi tiết được tháo khỏi giao diện
@@ -182,6 +313,38 @@ export default function HomeScreen() {
       gridScrollRef.current?.scrollTo({ y: scrollOffsetRef.current, animated: false });
     }, 50);
   }, []);
+
+  // Mở chi tiết bắt đầu một ngăn xếp mới [id].
+  const openDetail = (id: string) => {
+    setDetailStack([id]);
+    setSelectedId(id);
+    setChapterFilter('all');
+    setScreen('detail');
+  };
+
+  // Đẩy thêm id vào ngăn xếp (đi sâu vào con / tổ tiên qua breadcrumb).
+  const pushDetail = (id: string) => {
+    setDetailStack((prev) => [...prev, id]);
+    setSelectedId(id);
+    setChapterFilter('all');
+    setScreen('detail');
+  };
+
+  // Lấy ra một id khỏi ngăn xếp; bỏ qua id không còn tồn tại; hết thì về main.
+  const handleDetailBack = useCallback(() => {
+    const rest = detailStack.slice(0, -1);
+    let next = rest;
+    while (next.length > 0 && !seriesList.some((s) => s.id === next[next.length - 1])) {
+      next = next.slice(0, -1);
+    }
+    if (next.length === 0) {
+      goToMainScreen();
+      return;
+    }
+    setDetailStack(next);
+    setSelectedId(next[next.length - 1]);
+    setChapterFilter('all');
+  }, [detailStack, seriesList, goToMainScreen]);
 
   useEffect(() => {
     const unsubscribe = (navigation as any).addListener('tabPress', () => {
@@ -198,14 +361,14 @@ export default function HomeScreen() {
         return true;
       }
       if (screen === 'detail') {
-        goToMainScreen();
+        handleDetailBack();
         return true;
       }
       return false; // allow default behavior (exit app)
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
     return () => sub.remove();
-  }, [showFilterModal, screen, goToMainScreen]);
+  }, [showFilterModal, screen, handleDetailBack]);
 
   const allTags = useMemo(() => {
     const tags = new Set<string>();
@@ -263,12 +426,7 @@ export default function HomeScreen() {
       return dimmedSet;
     }
 
-    const groupedTagSet = new Set(
-      attributeGroups.flatMap((g) => g.tags.map((t) => t.toLowerCase())),
-    );
-    const ungroupedTags = allTags.filter((t) => !groupedTagSet.has(t.toLowerCase()));
-
-    for (const tag of ungroupedTags) {
+    for (const tag of allTags) {
       if (selectedFilterTags.includes(tag)) continue;
       const testTags = [...selectedFilterTags, tag];
       const resultCount = getMatchingCountForTags(testTags, 'all', showMissingPanel);
@@ -277,27 +435,22 @@ export default function HomeScreen() {
       }
     }
     return dimmedSet;
-  }, [filterMatchMode, selectedFilterTags, attributeGroups, allTags, showMissingPanel, getMatchingCountForTags]);
+  }, [filterMatchMode, selectedFilterTags, allTags, showMissingPanel, getMatchingCountForTags]);
 
   const filteredSeries = useMemo(() => {
+    const activeTags = selectedFilterTags.length > 0 ? selectedFilterTags : (tagFilter === 'all' ? [] : [tagFilter]);
     return seriesList.filter((series) => {
-      const normalizedSearch = searchQuery.toLowerCase().trim();
-      const matchSearch =
-        series.name.toLowerCase().includes(normalizedSearch) ||
-        (series.specialChapters || []).some((chapter) =>
-          chapter.name.toLowerCase().includes(normalizedSearch),
-        );
-      let matchTag = true;
-      const activeTags = selectedFilterTags.length > 0 ? selectedFilterTags : (tagFilter === 'all' ? [] : [tagFilter]);
       if (activeTags.length > 0) {
-        // match if series has any of the active tags OR any chapter matches the active tags
+        // Đang lọc theo tag: hiện phẳng bộ khớp; bộ chứa thuần không có tập/tag nên ẩn.
+        if (series.isGroup === true) return false;
         const seriesTagsMatch = tagsMatch(series.tags, activeTags, filterMatchMode);
         const chapterTagsMatch = series.chapters.some((ch) => tagsMatch(ch.tags, activeTags, filterMatchMode));
-        matchTag = seriesTagsMatch || chapterTagsMatch;
+        return seriesTagsMatch || chapterTagsMatch;
       }
-      return matchSearch && matchTag;
+      // Không lọc: chỉ hiện bộ cấp gốc.
+      return !series.parentId;
     });
-  }, [seriesList, searchQuery, tagFilter, selectedFilterTags, filterMatchMode]);
+  }, [seriesList, tagFilter, selectedFilterTags, filterMatchMode]);
 
   // Enhanced search results: matching series + matching special chapters (grouped by series)
   const searchResults = useMemo(() => {
@@ -360,6 +513,15 @@ export default function HomeScreen() {
     setFormSelectedTagChips(series.tags || []);
     setFormNewTags('');
 
+    const isGroup = series.isGroup === true;
+    setFormIsGroup(isGroup);
+    setFormGroupId(series.parentId ?? null);
+    setFormOriginalParentId(series.parentId ?? null);
+    setFormNewGroupName('');
+    setFormAddedChildIds([]);
+    setFormRemovedChildIds([]);
+    setPickerMode(null);
+
     const initialVals: { [groupId: string]: string } = {};
     attributeGroups.forEach((group) => {
       const groupTagSet = new Set(group.tags.map((t) => t.toLowerCase()));
@@ -382,6 +544,102 @@ export default function HomeScreen() {
     setEditingSeriesId(null);
     setFormGroupValues({});
     setOpenGroupDropdownId(null);
+    setFormGroupId(null);
+    setFormNewGroupName('');
+    setFormIsGroup(false);
+    setFormOriginalParentId(null);
+    setFormAddedChildIds([]);
+    setFormRemovedChildIds([]);
+    setPickerMode(null);
+  };
+
+  // Chọn một bộ cha có sẵn trong nháp (so sánh theo parentId GỐC lúc mở modal).
+  const handleSelectParent = (groupId: string) => {
+    const groupName = seriesList.find((s) => s.id === groupId)?.name ?? '';
+    const applySelect = () => {
+      setFormGroupId(groupId);
+      setFormNewGroupName('');
+      setPickerMode(null);
+    };
+
+    if (formOriginalParentId && formOriginalParentId !== groupId) {
+      const originalGroupName = seriesList.find((s) => s.id === formOriginalParentId)?.name ?? '';
+      Alert.alert(
+        'Xác nhận chuyển bộ',
+        `Bộ "${formName.trim()}" đang thuộc "${originalGroupName}". Chuyển sang "${groupName}"?`,
+        [
+          { text: 'Hủy', style: 'cancel' },
+          { text: 'Chuyển', onPress: applySelect },
+        ],
+      );
+    } else {
+      applySelect();
+    }
+  };
+
+  // Chọn một bộ làm con trong nháp (so sánh theo parentId GỐC của bộ đó).
+  const handleSelectChild = (childId: string) => {
+    const child = seriesList.find((s) => s.id === childId);
+    const childName = child?.name ?? '';
+    const currentName = formName.trim();
+    const childOriginalParentId = child?.parentId ?? null;
+
+    const applyAdd = () => {
+      setFormRemovedChildIds((prev) => prev.filter((id) => id !== childId));
+      setFormAddedChildIds((prev) => {
+        const isExistingChild = getChildren(editingSeriesId ?? '').some((c) => c.id === childId);
+        if (isExistingChild) return prev;
+        return prev.includes(childId) ? prev : [...prev, childId];
+      });
+      setPickerMode(null);
+    };
+
+    if (childOriginalParentId && childOriginalParentId !== editingSeriesId) {
+      const parentName = seriesList.find((s) => s.id === childOriginalParentId)?.name ?? '';
+      Alert.alert(
+        'Xác nhận chuyển bộ',
+        `Bộ "${childName}" đang thuộc "${parentName}". Chuyển sang "${currentName}"?`,
+        [
+          { text: 'Hủy', style: 'cancel' },
+          { text: 'Chuyển', onPress: applyAdd },
+        ],
+      );
+    } else {
+      applyAdd();
+    }
+  };
+
+  // Gỡ một con khỏi nháp (con mới thêm thì bỏ khỏi danh sách thêm; con có sẵn thì đánh dấu gỡ).
+  const handleRemoveChild = (childId: string) => {
+    setFormAddedChildIds((prev) => (prev.includes(childId) ? prev.filter((id) => id !== childId) : prev));
+    setFormRemovedChildIds((prev) => {
+      const isExistingChild = getChildren(editingSeriesId ?? '').some((c) => c.id === childId);
+      if (isExistingChild && !prev.includes(childId)) return [...prev, childId];
+      return prev;
+    });
+  };
+
+  // Tạo bộ lớn mới trong nháp (chưa ghi; chỉ lưu tên để xử lý khi bấm Lưu).
+  const handleCreateGroupDraft = (name: string) => {
+    const applyCreate = () => {
+      setFormNewGroupName(name);
+      setFormGroupId(null);
+      setPickerMode(null);
+    };
+
+    if (formOriginalParentId) {
+      const originalGroupName = seriesList.find((s) => s.id === formOriginalParentId)?.name ?? '';
+      Alert.alert(
+        'Xác nhận chuyển bộ',
+        `Bộ "${formName.trim()}" đang thuộc "${originalGroupName}". Chuyển sang "${name}"?`,
+        [
+          { text: 'Hủy', style: 'cancel' },
+          { text: 'Chuyển', onPress: applyCreate },
+        ],
+      );
+    } else {
+      applyCreate();
+    }
   };
 
   const handleSaveSeries = () => {
@@ -401,17 +659,23 @@ export default function HomeScreen() {
 
     const tags = Array.from(new Set([...(formSelectedTagChips || []), ...newTags, ...extraGroupTags]));
 
+    const isGroup = formIsGroup;
+
     if (!name) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng nhập tên truyện.');
+      Alert.alert(
+        'Thiếu thông tin',
+        isGroup ? groupErrorToMessage('empty-name') : 'Vui lòng nhập tên truyện.',
+      );
       return;
     }
-    if (isNaN(total) || total <= 0) {
+
+    if (!isGroup && (isNaN(total) || total <= 0)) {
       Alert.alert('Thiếu thông tin', 'Vui lòng nhập tổng số tập hợp lệ.');
       return;
     }
 
-    // Auto update attribute groups to include newly typed tags
-    if (groupValuesToSave.length > 0) {
+    // Auto update attribute groups to include newly typed tags (chỉ áp dụng cho bộ thường)
+    if (!isGroup && groupValuesToSave.length > 0) {
       setAttributeGroups((prevGroups) =>
         prevGroups.map((g) => {
           const itemsForGroup = groupValuesToSave.filter((item) => item.groupId === g.id);
@@ -425,36 +689,52 @@ export default function HomeScreen() {
       );
     }
 
+    // ---- Dựng danh sách nháp (bộ chứa thuần chỉ đổi tên, không đụng chapters/total/tags/ảnh) ----
+    let workingList: MangaSeries[];
+    let savedSeries: MangaSeries;
+
     if (editingSeriesId) {
-      // Update existing series
-      setSeriesList((prev) =>
-        prev.map((series) => {
-          if (series.id !== editingSeriesId) return series;
-          const existingChapters = series.chapters || [];
-          const newChapters = Array.from({ length: total }, (_, i) => {
-            const number = i + 1;
-            const existing = existingChapters.find((c) => c.number === number);
-            const preview = previewChapters.find((ch) => ch.number === number);
-            return {
-              number,
-              status: existing?.status ?? preview?.status ?? 'missing',
-              tags: existing?.tags ?? preview?.tags ?? [],
-            } as Chapter;
-          });
-          const updated = {
-            ...series,
-            name,
-            totalChapters: total,
-            tags: tags.length ? tags : series.tags ?? [],
-            chapters: newChapters,
-          } as MangaSeries;
-          addHistory('Edited series', `Chỉnh sửa bộ truyện "${name}"`, updated);
-          return updated;
-        }),
-      );
+      const existing = seriesList.find((s) => s.id === editingSeriesId);
+      if (!existing) {
+        Alert.alert('Lỗi', 'Không tìm thấy bộ truyện.');
+        return;
+      }
+      if (isGroup) {
+        const duplicate = seriesList.find(
+          (s) =>
+            s.isGroup === true &&
+            s.id !== editingSeriesId &&
+            s.name.toLowerCase() === name.toLowerCase(),
+        );
+        if (duplicate) {
+          Alert.alert('Tên không hợp lệ', groupErrorToMessage('duplicate-name'));
+          return;
+        }
+        savedSeries = { ...existing, name };
+      } else {
+        const existingChapters = existing.chapters || [];
+        const newChapters = Array.from({ length: total }, (_, i) => {
+          const number = i + 1;
+          const existingChapter = existingChapters.find((c) => c.number === number);
+          const preview = previewChapters.find((ch) => ch.number === number);
+          return {
+            number,
+            status: existingChapter?.status ?? preview?.status ?? 'missing',
+            tags: existingChapter?.tags ?? preview?.tags ?? [],
+          } as Chapter;
+        });
+        savedSeries = {
+          ...existing,
+          name,
+          totalChapters: total,
+          tags: tags.length ? tags : existing.tags ?? [],
+          chapters: newChapters,
+        } as MangaSeries;
+      }
+      workingList = seriesList.map((s) => (s.id === editingSeriesId ? savedSeries : s));
     } else {
-      const newSeries: MangaSeries = {
-        id: Date.now().toString(),
+      savedSeries = {
+        id: generateId(),
         name,
         totalChapters: total,
         tags: tags,
@@ -467,11 +747,54 @@ export default function HomeScreen() {
             tags: [],
           } as Chapter;
         }),
-      };
-
-      setSeriesList((prev) => [newSeries, ...prev]);
-      addHistory('Created series', `Tạo bộ truyện "${name}"`, newSeries);
+      } as MangaSeries;
+      workingList = [savedSeries, ...seriesList];
     }
+
+    // Áp dụng nháp cha/con (chỉ ở chế độ chỉnh sửa) trên CHÍNH workingList đang lưu.
+    const groupDescriptionParts: string[] = [];
+
+    if (editingSeriesId) {
+      const applied = applyGroupDraft({
+        seriesId: editingSeriesId,
+        list: workingList,
+        newGroupName: formNewGroupName || undefined,
+        parentId: formGroupId,
+        addedChildIds: formAddedChildIds,
+        removedChildIds: formRemovedChildIds,
+      });
+      if (!applied.ok) {
+        Alert.alert('Không thể lưu', groupErrorToMessage(applied.code ?? 'not-found'));
+        return;
+      }
+      workingList = applied.seriesList;
+      if (applied.parentDescription) groupDescriptionParts.push(applied.parentDescription);
+      if (applied.removedCount > 0) groupDescriptionParts.push(`gỡ ${applied.removedCount} bộ nhỏ`);
+      if (applied.addedCount > 0) groupDescriptionParts.push(`thêm ${applied.addedCount} bộ nhỏ`);
+    }
+
+    // Không ghi gì nếu thật sự không có thay đổi nào.
+    if (JSON.stringify(workingList) === JSON.stringify(seriesList)) {
+      resetCreateForm();
+      setShowCreateModal(false);
+      return;
+    }
+
+    setSeriesList(workingList);
+
+    let details: string;
+    let action: string;
+    if (isGroup) {
+      details = `Chỉnh sửa bộ lớn "${name}"`;
+      action = 'Edited group';
+    } else {
+      details = editingSeriesId ? `Chỉnh sửa bộ truyện "${name}"` : `Tạo bộ truyện "${name}"`;
+      action = editingSeriesId ? 'Edited series' : 'Created series';
+    }
+    if (groupDescriptionParts.length > 0) {
+      details = `${details} · ${groupDescriptionParts.join(' · ')}`;
+    }
+    addHistory(action, details, savedSeries);
 
     resetCreateForm();
     setShowCreateModal(false);
@@ -711,10 +1034,8 @@ export default function HomeScreen() {
     addHistory('Deleted special chapter', 'Xóa tập đặc biệt', selectedSeries ?? undefined);
   };
 
-  const openDetail = (id: string) => {
-    setSelectedId(id);
-    setChapterFilter('all');
-    setScreen('detail');
+  const openSeriesOrGroup = (id: string) => {
+    openDetail(id);
   };
 
   const renderSearchResults = () => {
@@ -747,25 +1068,38 @@ export default function HomeScreen() {
                 const owned = getOwnedCount(item);
                 const total = getTrackedCount(item);
                 const status = getSeriesStatus(item);
+                const hasChildren = (childCounts[item.id] ?? 0) > 0;
+                const hasOwnChapters = item.chapters.length > 0 || (item.specialChapters || []).length > 0;
+                const pathText = pathTextFor(item.id);
+                const metaParts: string[] = [];
+                if (hasChildren) metaParts.push(`${childCounts[item.id] ?? 0} bộ nhỏ`);
+                if (hasOwnChapters) metaParts.push(`${owned}/${total} tập`);
                 return (
-                  <Pressable key={item.id} style={styles.searchSeriesCard} onPress={() => openDetail(item.id)}>
+                  <Pressable key={item.id} style={styles.searchSeriesCard} onPress={() => openSeriesOrGroup(item.id)}>
                     <View style={[styles.searchSeriesIconWrap, { width: dynamicSeriesCoverSize, height: dynamicSeriesCoverSize }]}>
                       {item.coverImageUri ? (
                         <Image source={{ uri: item.coverImageUri }} style={styles.seriesCoverImage} />
                       ) : (
-                        <Ionicons name="library" size={Math.round(24 * sizeScale)} color="#6366f1" />
+                        <Ionicons name={item.isGroup === true || hasChildren ? 'folder' : 'library'} size={Math.round(24 * sizeScale)} color="#6366f1" />
                       )}
                     </View>
                     <Text style={[styles.searchSeriesName, { fontSize: baseFontSize }]} numberOfLines={2}>{item.name}</Text>
-                    <Text style={styles.searchSeriesMeta}>{owned}/{total} tập</Text>
-                    <View
-                      style={[
-                        styles.seriesStatusBar,
-                        status === 'completed' && { backgroundColor: STATUS_COLORS.owned },
-                        status === 'collecting' && { backgroundColor: '#f59e0b' },
-                        status === 'none' && { backgroundColor: STATUS_COLORS.missing },
-                      ]}
-                    />
+                    {pathText ? (
+                      <Text style={styles.searchSeriesPath} numberOfLines={1}>{pathText}</Text>
+                    ) : null}
+                    <Text style={styles.searchSeriesMeta}>
+                      {metaParts.join(' · ')}
+                    </Text>
+                    {hasOwnChapters ? (
+                      <View
+                        style={[
+                          styles.seriesStatusBar,
+                          status === 'completed' && { backgroundColor: STATUS_COLORS.owned },
+                          status === 'collecting' && { backgroundColor: '#f59e0b' },
+                          status === 'none' && { backgroundColor: STATUS_COLORS.missing },
+                        ]}
+                      />
+                    ) : null}
                   </Pressable>
                 );
               })}
@@ -781,7 +1115,7 @@ export default function HomeScreen() {
                 <Pressable
                   key={chapter.id}
                   style={[styles.searchChapterRow, chapter.status === 'owned' && styles.searchChapterRowOwned]}
-                  onPress={() => openDetail(series.id)}>
+                  onPress={() => openSeriesOrGroup(series.id)}>
                   <Ionicons
                     name={chapter.status === 'owned' ? 'checkmark-circle' : 'ellipse-outline'}
                     size={18}
@@ -790,6 +1124,9 @@ export default function HomeScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.searchChapterName} numberOfLines={2}>{chapter.name}</Text>
                     <Text style={styles.searchChapterSeries}>{series.name}</Text>
+                    {pathTextFor(series.id) ? (
+                      <Text style={styles.searchSeriesPath} numberOfLines={1}>{pathTextFor(series.id)}</Text>
+                    ) : null}
                   </View>
                 </Pressable>
               ))}
@@ -877,7 +1214,9 @@ export default function HomeScreen() {
                 seriesCoverSize={seriesCoverSize}
                 nameFontSize={nameFontSize}
                 infoLevel={infoLevel}
-                onPress={() => openDetail(item.id)}
+                childCount={childCounts[item.id] ?? 0}
+                pathText={isFiltering ? (pathTextFor(item.id) ?? undefined) : undefined}
+                onPress={() => openSeriesOrGroup(item.id)}
                 onLongPress={() => {
                   setSelectedId(item.id);
                   setShowGalleryModal(true);
@@ -936,7 +1275,11 @@ export default function HomeScreen() {
               chapterFilter={chapterFilter}
               filteredChapters={filteredChapters}
               chapterFontSize={chapterFontSize}
-              onBack={goToMainScreen}
+              path={detailPath}
+              children={detailChildren}
+              onBack={handleDetailBack}
+              onBreadcrumbPress={pushDetail}
+              onChildPress={pushDetail}
               onCoverPress={(uri) => {
                 setSelectedImageUri(uri);
                 setShowGalleryModal(true);
@@ -953,15 +1296,28 @@ export default function HomeScreen() {
       </View>
 
       {/* Modal tạo bộ truyện */}
-      <Modal visible={showCreateModal} animationType="slide" transparent>
+      <Modal
+        visible={showCreateModal}
+        animationType="slide"
+        transparent
+        onRequestClose={() => {
+          setShowCreateModal(false);
+          resetCreateForm();
+        }}>
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={{ flex: 1 }}>
-          <TouchableWithoutFeedback style={{ flex: 1 }} onPress={Keyboard.dismiss}>
         <View style={styles.modalOverlay}>
+          <Pressable style={styles.modalBackdrop} onPress={Keyboard.dismiss} />
           <SafeAreaView edges={['bottom']} style={[styles.modalContent, styles.createModalContent]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>{editingSeriesId ? 'Chỉnh sửa bộ truyện' : 'Tạo bộ truyện mới'}</Text>
+              <Text style={styles.modalTitle}>
+                {editingSeriesId
+                  ? formIsGroup
+                    ? 'Chỉnh sửa bộ lớn'
+                    : 'Chỉnh sửa bộ truyện'
+                  : 'Tạo bộ truyện mới'}
+              </Text>
               <Pressable onPress={() => { setShowCreateModal(false); resetCreateForm(); }}>
                 <Ionicons name="close" size={26} color="#64748b" />
               </Pressable>
@@ -970,6 +1326,7 @@ export default function HomeScreen() {
             <ScrollView
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
               contentContainerStyle={{ flexGrow: 1 }}>
               <Text style={styles.label}>Tên truyện</Text>
               <TextInput
@@ -980,15 +1337,81 @@ export default function HomeScreen() {
                 onChangeText={setFormName}
               />
 
-              <Text style={styles.label}>Tổng số tập</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Chỉ nhập số, ví dụ: 12"
-                placeholderTextColor="#94a3b8"
-                value={formTotal}
-                onChangeText={(text) => setFormTotal(text.replace(/[^0-9]/g, ''))}
-                keyboardType="number-pad"
-              />
+              {editingSeriesId && (
+                <>
+                  <View style={styles.groupSection}>
+                    <Text style={styles.label}>Thuộc bộ</Text>
+                    <View style={styles.groupCurrentRow}>
+                      <Ionicons name="folder-outline" size={16} color="#6366f1" />
+                      <Text style={styles.groupCurrentText}>
+                        {formNewGroupName
+                          ? `Bộ lớn mới: "${formNewGroupName}" (sẽ tạo khi lưu)`
+                          : formGroupId
+                            ? getPath(formGroupId, seriesList).map((s) => s.name).join(' › ')
+                            : 'Chưa thuộc bộ nào'}
+                      </Text>
+                    </View>
+                    <View style={styles.groupActionRow}>
+                      <Pressable
+                        style={styles.groupActionBtn}
+                        onPress={() => setPickerMode('parent')}>
+                        <Ionicons name="folder-open-outline" size={16} color="#4338ca" />
+                        <Text style={styles.groupActionBtnText}>Chuyển vào bộ khác</Text>
+                      </Pressable>
+                      {(formGroupId || formNewGroupName) ? (
+                        <Pressable
+                          style={[styles.groupActionBtn, styles.groupDetachBtn]}
+                          onPress={() => {
+                            setFormGroupId(null);
+                            setFormNewGroupName('');
+                          }}>
+                          <Ionicons name="log-out-outline" size={16} color="#dc2626" />
+                          <Text style={[styles.groupActionBtnText, styles.groupDetachBtnText]}>Tách</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  </View>
+
+                  <View style={styles.groupSection}>
+                    <Text style={styles.label}>Bộ nhỏ</Text>
+                    {formChildren.length === 0 ? (
+                      <Text style={styles.childEmptyText}>Chưa có bộ nhỏ nào.</Text>
+                    ) : (
+                      formChildren.map((child) => (
+                        <View key={child.id} style={styles.childRow}>
+                          <Ionicons
+                            name={child.isGroup === true ? 'folder' : 'library'}
+                            size={16}
+                            color="#6366f1"
+                          />
+                          <Text style={styles.childRowName} numberOfLines={1}>{child.name}</Text>
+                          <Pressable onPress={() => handleRemoveChild(child.id)} hitSlop={8}>
+                            <Ionicons name="remove-circle-outline" size={22} color="#dc2626" />
+                          </Pressable>
+                        </View>
+                      ))
+                    )}
+                    <Pressable
+                      style={[styles.groupActionBtn, { marginTop: 8 }]}
+                      onPress={() => setPickerMode('child')}>
+                      <Ionicons name="add" size={16} color="#4338ca" />
+                      <Text style={styles.groupActionBtnText}>Thêm bộ nhỏ</Text>
+                    </Pressable>
+                  </View>
+                </>
+              )}
+
+              {!formIsGroup && (
+                <>
+                  <Text style={styles.label}>Tổng số tập</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Chỉ nhập số, ví dụ: 12"
+                    placeholderTextColor="#94a3b8"
+                    value={formTotal}
+                    onChangeText={(text) => setFormTotal(text.replace(/[^0-9]/g, ''))}
+                    keyboardType="number-pad"
+                  />
 
               {attributeGroups.length > 0 && (
                 <View style={styles.attributeGroupsSection}>
@@ -1107,301 +1530,58 @@ export default function HomeScreen() {
                   </View>
                 </View>
               )}
+                </>
+              )}
 
               <Pressable style={styles.saveButton} onPress={handleSaveSeries}>
                 <Ionicons name="save-outline" size={22} color="#fff" />
-                <Text style={styles.saveButtonText}>Lưu bộ truyện</Text>
+                <Text style={styles.saveButtonText}>{formIsGroup ? 'Lưu bộ lớn' : 'Lưu bộ truyện'}</Text>
               </Pressable>
             </ScrollView>
           </SafeAreaView>
         </View>
-          </TouchableWithoutFeedback>
         </KeyboardAvoidingView>
       </Modal>
 
       {/* Modal lọc */}
-      <Modal visible={showFilterModal} animationType="slide" transparent={false}>
-        <SafeAreaView style={styles.fullscreenModal}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Bộ lọc</Text>
-            <Pressable
-              onPress={() => setShowFilterModal(false)}
-              accessibilityLabel="Đóng bộ lọc"
-              style={{ minWidth: 48, minHeight: 48, padding: 10, alignItems: 'center', justifyContent: 'center' }}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-              <Ionicons name="close" size={28} color="#64748b" />
-            </Pressable>
-          </View>
+      <FilterModal
+        visible={showFilterModal}
+        onClose={() => setShowFilterModal(false)}
+        seriesList={seriesList}
+        attributeGroups={attributeGroups}
+        allTags={allTags}
+        dimmedUngroupedTags={dimmedUngroupedTags}
+        baseFontSize={baseFontSize}
+        selectedFilterTags={selectedFilterTags}
+        setSelectedFilterTags={setSelectedFilterTags}
+        showMissingPanel={showMissingPanel}
+        setShowMissingPanel={setShowMissingPanel}
+        filterMatchMode={filterMatchMode}
+        setFilterMatchMode={setFilterMatchMode}
+        tagFilter={tagFilter}
+        setTagFilter={setTagFilter}
+        expandedGroupIds={expandedGroupIds}
+        setExpandedGroupIds={setExpandedGroupIds}
+        getMatchingCountForTags={getMatchingCountForTags}
+        tagsMatch={tagsMatch}
+        onSelectSeries={(id) => { openSeriesOrGroup(id); setShowFilterModal(false); }}
+        onAddGroup={addGroup}
+        onRemoveGroup={removeGroup}
+        onAddTagToGroup={addTagToGroup}
+        onRemoveTagFromGroup={removeTagFromGroup}
+      />
 
-          <ScrollView
-            style={{ flex: 1 }}
-            contentContainerStyle={styles.fullscreenModalContent}
-            nestedScrollEnabled={true}
-            keyboardShouldPersistTaps="handled">
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 }}>
-              <Pressable
-                style={[styles.filterOption, showMissingPanel && styles.filterOptionActive, { flex: 1, marginRight: 8 }]}
-                onPress={() => setShowMissingPanel((s) => !s)}>
-                <Text
-                  style={[styles.filterOptionText, showMissingPanel && styles.filterOptionTextActive]}>
-                  Còn thiếu
-                </Text>
-              </Pressable>
-
-              <Pressable
-                style={[styles.filterOption, filterMatchMode === 'any' && styles.filterOptionActive, { paddingHorizontal: 12, width: 72, alignItems: 'center' }]}
-                onPress={() => setFilterMatchMode('any')}>
-                <Text style={[styles.filterOptionText, filterMatchMode === 'any' && styles.filterOptionTextActive]}>OR</Text>
-              </Pressable>
-
-              <Pressable
-                style={[styles.filterOption, filterMatchMode === 'all' && styles.filterOptionActive, { paddingHorizontal: 12, width: 72, alignItems: 'center' }]}
-                onPress={() => setFilterMatchMode('all')}>
-                <Text style={[styles.filterOptionText, filterMatchMode === 'all' && styles.filterOptionTextActive]}>AND</Text>
-              </Pressable>
-
-              <Pressable
-                style={[styles.filterOption, { width: 44, paddingHorizontal: 0, alignItems: 'center', justifyContent: 'center' }]}
-                accessibilityLabel="Đặt lại bộ lọc"
-                onPress={() => {
-                  setSelectedFilterTags([]);
-                  setTagFilter('all');
-                  setShowMissingPanel(true);
-                  setFilterMatchMode('all');
-                }}>
-                <Ionicons name="refresh" size={18} color="#64748b" />
-              </Pressable>
-            </View>
-
-            {/* Render Attribute Groups Buttons / Expanded Boxes */}
-            <View style={styles.attributeGroupsFilterSection}>
-              {attributeGroups.map((group) => {
-                const isExpanded = expandedGroupIds.includes(group.id);
-                const selectedCount = group.tags.filter((t) => selectedFilterTags.includes(t)).length;
-                const hasSelected = selectedCount > 0;
-
-                if (!isExpanded) {
-                  // Collapsed state: Button [Tên nhóm +]
-                  return (
-                    <Pressable
-                      key={group.id}
-                      style={[
-                        styles.filterGroupButton,
-                        hasSelected ? styles.filterGroupButtonSelected : styles.filterGroupButtonDefault,
-                      ]}
-                      onPress={() => setExpandedGroupIds((prev) => [...prev, group.id])}>
-                      <Text
-                        style={[
-                          styles.filterGroupButtonText,
-                          hasSelected
-                            ? styles.filterGroupButtonTextSelected
-                            : styles.filterGroupButtonTextDefault,
-                        ]}>
-                        {group.name} +
-                      </Text>
-                    </Pressable>
-                  );
-                } else {
-                  // Expanded state: Expanded Box
-                  return (
-                    <View
-                      key={group.id}
-                      style={[
-                        styles.filterGroupExpandedBox,
-                        hasSelected
-                          ? styles.filterGroupExpandedBoxSelected
-                          : styles.filterGroupExpandedBoxDefault,
-                      ]}>
-                      <View style={styles.filterGroupHeader}>
-                        <Text style={styles.filterGroupName}>{group.name}</Text>
-                        <View style={styles.filterGroupActions}>
-                          <Pressable
-                            style={styles.filterGroupCollapseBtn}
-                            onPress={() =>
-                              setExpandedGroupIds((prev) => prev.filter((id) => id !== group.id))
-                            }>
-                            <Ionicons name="chevron-up-outline" size={14} color="#0284c7" />
-                            <Text style={styles.filterGroupCollapseText}>Thu gọn</Text>
-                          </Pressable>
-                          <Pressable
-                            style={styles.filterGroupClearBtn}
-                            onPress={() => {
-                              // Uncheck all tags in this group
-                              setSelectedFilterTags((prev) => prev.filter((t) => !group.tags.includes(t)));
-                              // Close box
-                              setExpandedGroupIds((prev) => prev.filter((id) => id !== group.id));
-                            }}>
-                            <Ionicons name="trash-outline" size={14} color="#ef4444" />
-                            <Text style={styles.filterGroupClearText}>Xóa</Text>
-                          </Pressable>
-                        </View>
-                      </View>
-
-                      <View style={styles.tagGrid}>
-                        {group.tags.length === 0 && (
-                          <Text style={styles.filterOptionText}>Chưa có tag trong nhóm này</Text>
-                        )}
-                        {group.tags.map((tag) => {
-                          const selected = selectedFilterTags.includes(tag);
-                          return (
-                            <Pressable
-                              key={tag}
-                              style={[styles.tagChip, selected && styles.tagChipActive]}
-                              onPress={() => {
-                                setSelectedFilterTags((prev) =>
-                                  prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
-                                );
-                              }}>
-                              <Text style={[styles.tagChipText, selected && styles.tagChipTextActive]}>
-                                {tag}
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    </View>
-                  );
-                }
-              })}
-            </View>
-
-            {/* Ungrouped tags section */}
-            {(() => {
-              const groupedTagSet = new Set(
-                attributeGroups.flatMap((g) => g.tags.map((t) => t.toLowerCase())),
-              );
-              const ungroupedTags = allTags.filter((t) => !groupedTagSet.has(t.toLowerCase()));
-              if (ungroupedTags.length === 0) return null;
-
-              return (
-                <View style={{ marginTop: 12 }}>
-                  <Text style={styles.ungroupedTagsTitle}>Thẻ khác</Text>
-                  <View style={styles.tagGrid}>
-                    {ungroupedTags.map((tag) => {
-                      const selected = selectedFilterTags.includes(tag);
-                      const isDimmed = dimmedUngroupedTags.has(tag);
-                      return (
-                        <Pressable
-                          key={tag}
-                          style={[
-                            styles.tagChip,
-                            selected && styles.tagChipActive,
-                            isDimmed && { opacity: 0.4 },
-                          ]}
-                          onPress={() => {
-                            if (isDimmed) {
-                              setSelectedFilterTags([tag]);
-                            } else {
-                              setSelectedFilterTags((prev) =>
-                                prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
-                              );
-                            }
-                          }}>
-                          <Text style={[styles.tagChipText, selected && styles.tagChipTextActive]}>
-                            {tag}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-              );
-            })()}
-
-            {showMissingPanel ? (
-              <View style={{ marginTop: 12 }}>
-                <View style={{ marginTop: 8 }}>
-                  {(() => {
-                    const rows: React.ReactElement[] = [];
-                    seriesList.forEach((series) => {
-                      const missing = series.chapters.filter((c) => c.status === 'missing');
-                      if (missing.length === 0) return;
-                      let includeSeries = true;
-                      if (selectedFilterTags.length > 0) {
-                        const seriesTagsMatch = tagsMatch(series.tags, selectedFilterTags, filterMatchMode);
-                        const chapterTagsMatch = missing.some((ch) => tagsMatch(ch.tags, selectedFilterTags, filterMatchMode));
-                        includeSeries = seriesTagsMatch || chapterTagsMatch;
-                      }
-                      if (!includeSeries) return;
-
-                      const displayedMissing = selectedFilterTags.length > 0
-                        ? (tagsMatch(series.tags, selectedFilterTags, filterMatchMode) ? missing : missing.filter((ch) => tagsMatch(ch.tags, selectedFilterTags, filterMatchMode)))
-                        : missing;
-                      if (displayedMissing.length === 0) return;
-
-                      rows.push(
-                        <View key={series.id} style={styles.filterCard}>
-                          <Pressable style={styles.filterCardTitleContainer} onPress={() => { setSelectedId(series.id); setScreen('detail'); setShowFilterModal(false); }}>
-                            <Text style={[styles.filterCardTitle, { fontSize: baseFontSize }]} numberOfLines={1}>{series.name}</Text>
-                          </Pressable>
-                          <View style={styles.filterCardChapters}>
-                            {displayedMissing.map((c) => (
-                              <ChapterCell
-                                key={c.number}
-                                chapter={c}
-                                size={28}
-                                fontSize={11}
-                                onPress={() => {
-                                  setSelectedId(series.id);
-                                  setScreen('detail');
-                                  setShowFilterModal(false);
-                                }}
-                              />
-                            ))}
-                          </View>
-                        </View>
-                      );
-                    });
-                    if (rows.length === 0) return <Text style={styles.emptySubtitle}>Không có bộ truyện thiếu theo bộ lọc</Text>;
-                    return rows;
-                  })()}
-                </View>
-              </View>
-            ) : (
-              <View style={{ marginTop: 12 }}>
-                <View style={{ marginTop: 8 }}>
-                  {(() => {
-                    const rows: React.ReactElement[] = [];
-                    seriesList.forEach((series) => {
-                      const chaptersToShow = selectedFilterTags.length > 0
-                        ? (tagsMatch(series.tags, selectedFilterTags, filterMatchMode) ? series.chapters : series.chapters.filter((ch) => tagsMatch(ch.tags, selectedFilterTags, filterMatchMode)))
-                        : series.chapters;
-                      if (chaptersToShow.length === 0) return;
-                      rows.push(
-                        <View key={series.id} style={styles.filterCard}>
-                          <Pressable style={styles.filterCardTitleContainer} onPress={() => { setSelectedId(series.id); setScreen('detail'); setShowFilterModal(false); }}>
-                            <Text style={[styles.filterCardTitle, { fontSize: baseFontSize }]} numberOfLines={1}>{series.name}</Text>
-                          </Pressable>
-                          <View style={styles.filterCardChapters}>
-                            {chaptersToShow.map((c) => (
-                              <ChapterCell
-                                key={c.number}
-                                chapter={c}
-                                size={28}
-                                fontSize={11}
-                                onPress={() => {
-                                  setSelectedId(series.id);
-                                  setScreen('detail');
-                                  setShowFilterModal(false);
-                                }}
-                              />
-                            ))}
-                          </View>
-                        </View>
-                      );
-                    });
-                    if (rows.length === 0) return <Text style={styles.emptySubtitle}>Không có chương theo bộ lọc</Text>;
-                    return rows;
-                  })()}
-                </View>
-              </View>
-            )}
-
-            <View style={{ height: 28 }} />
-          </ScrollView>
-
-        </SafeAreaView>
-      </Modal>
+      <SeriesPickerModal
+        visible={pickerMode !== null}
+        mode={pickerMode ?? 'parent'}
+        candidates={pickerMode === 'child' ? childCandidates : parentCandidates}
+        allSeries={seriesList}
+        childCounts={childCounts}
+        selectedId={pickerMode === 'parent' ? formGroupId : null}
+        onSelect={pickerMode === 'child' ? handleSelectChild : handleSelectParent}
+        onCreateGroup={pickerMode === 'parent' ? handleCreateGroupDraft : undefined}
+        onRequestClose={() => setPickerMode(null)}
+      />
 
       <Modal visible={showSpecialChapterModal} animationType="slide" transparent>
         <KeyboardAvoidingView
@@ -1636,6 +1816,15 @@ export default function HomeScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
+      <ImageCropper
+        visible={!!cropSource}
+        imageUri={cropSource?.uri ?? ''}
+        imageWidth={cropSource?.width ?? 0}
+        imageHeight={cropSource?.height ?? 0}
+        aspect={1}
+        onCancel={() => setCropSource(null)}
+        onConfirm={handleCropConfirm}
+      />
     </SafeAreaView>
   );
 }
