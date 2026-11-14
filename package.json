@@ -8,7 +8,13 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "test:groups": "tsx scripts/test-groups.ts",
+    "test:compact": "tsx scripts/test-compact.ts",
+    "test:log": "tsx scripts/test-log.ts",
+    "test:search": "tsx scripts/test-search.ts",
+    "test:export": "tsx scripts/test-export.ts",
+    "test:sheets": "tsx scripts/test-sheets.ts"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
@@ -48,6 +54,7 @@
     "@types/react": "~19.3.0",
     "eslint": "^9.25.0",
     "eslint-config-expo": "~58.0.4",
+    "tsx": "^4.23.15",
     "typescript": "~6.0.3"
   },
   "private": true

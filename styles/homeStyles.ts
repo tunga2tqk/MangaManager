@@ -1,6 +1,9 @@
 import { StyleSheet } from 'react-native';
 import { CELL_SIZE, GRID_GAP, GRID_PADDING, SERIES_COVER_SIZE } from '@/constants/layout';
 
+/** Màu viền vàng đánh dấu các mục bị thao tác "chờ chốt" (deferred) chạm tới. */
+export const PENDING_GOLD = '#f59e0b';
+
 export const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -47,6 +50,14 @@ export const styles = StyleSheet.create({
     height: 40,
     borderRadius: 20,
     backgroundColor: '#6366f1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerExitButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#ef4444',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -426,13 +437,17 @@ export const styles = StyleSheet.create({
   },
   largePreviewImage: {
     width: '100%',
-    height: 220,
+    aspectRatio: 1,
+    alignSelf: 'center',
+    maxWidth: 280,
     borderRadius: 12,
     backgroundColor: '#f1f5f9',
   },
   emptyImagePreview: {
     width: '100%',
-    height: 220,
+    aspectRatio: 1,
+    alignSelf: 'center',
+    maxWidth: 280,
     borderRadius: 12,
     backgroundColor: '#f1f5f9',
     alignItems: 'center',
@@ -671,6 +686,54 @@ export const styles = StyleSheet.create({
     fontSize: 12,
     color: '#64748b',
     marginTop: 2,
+  },
+  searchChapterRowLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  searchChapterStatusCell: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    backgroundColor: '#f1f5f9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 64,
+  },
+  searchChapterStatusOwned: {
+    backgroundColor: '#f0fdf4',
+    borderColor: '#bbf7d0',
+  },
+  searchChapterStatusText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  searchChapterStatusTextOwned: {
+    color: '#16a34a',
+  },
+  searchChapterHiddenHint: {
+    fontSize: 12,
+    color: '#94a3b8',
+    fontStyle: 'italic',
+    marginTop: 8,
+    marginBottom: 12,
+  },
+  pendingGoldBorder: {
+    borderWidth: 2,
+    borderColor: PENDING_GOLD,
+  },
+  pendingGoldOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 12,
   },
   sizeSliderRow: {
     flexDirection: 'row',
@@ -1195,6 +1258,70 @@ export const styles = StyleSheet.create({
   saveClientBtnText: {
     fontSize: 12,
     color: '#4338ca',
+    fontWeight: '700',
+  },
+  undoFeedbackWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 24,
+    alignItems: 'center',
+  },
+  undoFeedbackBanner: {
+    backgroundColor: 'rgba(30, 41, 59, 0.95)',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 20,
+  },
+  undoFeedbackText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  pendingBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: GRID_PADDING,
+    paddingVertical: 10,
+    backgroundColor: '#fef3c7',
+    borderTopWidth: 1,
+    borderTopColor: '#f59e0b',
+  },
+  pendingBarTextWrap: {
+    flex: 1,
+  },
+  pendingBarText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#92400e',
+  },
+  pendingBarSaveBtn: {
+    backgroundColor: '#16a34a',
+    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pendingBarSaveText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  pendingBarDiscardBtn: {
+    backgroundColor: '#ef4444',
+    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pendingBarDiscardText: {
+    color: '#ffffff',
+    fontSize: 13,
     fontWeight: '700',
   },
 });

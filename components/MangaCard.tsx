@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { STATUS_COLORS } from '@/components/MangaDetailModal';
+import { PENDING_GOLD } from '@/styles/homeStyles';
 import type { MangaSeries } from '@/types';
 
 export type SeriesStatus = 'completed' | 'collecting' | 'none';
@@ -38,6 +39,7 @@ interface MangaCardProps {
   infoLevel: SeriesInfoLevel;
   childCount?: number;
   pathText?: string;
+  highlighted?: boolean;
   onPress: () => void;
   onLongPress: () => void;
 }
@@ -51,6 +53,7 @@ export default function MangaCard({
   infoLevel,
   childCount,
   pathText,
+  highlighted = false,
   onPress,
   onLongPress,
 }: MangaCardProps) {
@@ -63,7 +66,11 @@ export default function MangaCard({
 
   return (
     <Pressable
-      style={[styles.seriesCell, { width: cardWidth, padding: cardPadding }]}
+      style={[
+        styles.seriesCell,
+        { width: cardWidth, padding: cardPadding },
+        highlighted && styles.seriesCellHighlighted,
+      ]}
       onPress={onPress}
       onLongPress={onLongPress}>
       <View
@@ -144,6 +151,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#e2e8f0',
+  },
+  seriesCellHighlighted: {
+    borderColor: PENDING_GOLD,
   },
   seriesIconWrap: {
     alignSelf: 'center',

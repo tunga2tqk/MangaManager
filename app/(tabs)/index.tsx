@@ -17,11 +17,17 @@ import {
 import { useAppData } from '@/contexts/AppDataContext';
 import type { AttributeGroup, Chapter, ChapterStatus, MangaSeries } from '@/types';
 import { filterChaptersByTags, tagsMatch } from '@/utils/tags';
+import { formatChangeList } from '@/utils/opLog';
+import { toggleChapterStatus, toggleSpecialChapterStatus } from '@/utils/chapterOps';
+import { capMatches, findChapterMatches, normalizeQueryText, parseSearchQuery, REGULAR_SEARCH_CAP } from '@/utils/searchOps';
 import {
   applyGroupDraft,
   generateId,
+  getCompactPath,
+  getDeleteSummary,
   getEligibleChildren,
   getEligibleParents,
+  getHighlightedSeriesIds,
   getPath,
   groupErrorToMessage,
 } from '@/utils/groupOps';
@@ -42,20 +48,22 @@ import {
   ScrollView,
   Text,
   TextInput,
-  TouchableWithoutFeedback,
   View,
 } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { styles } from '@/styles/homeStyles';
 
 type Screen = 'main' | 'detail';
 
+const EMPTY_NUMBER_SET: ReadonlySet<number> = new Set<number>();
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set<string>();
+
 export default function HomeScreen() {
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const {
     seriesList,
-    setSeriesList,
     attributeGroups,
     setAttributeGroups,
     addGroup,
@@ -63,10 +71,38 @@ export default function HomeScreen() {
     addTagToGroup,
     removeTagFromGroup,
     getChildren,
+    deleteSeries,
     saveError,
-    addHistory,
+    getSeriesList,
+    record,
+    undo,
+    commit,
+    discard,
+    pendingOps,
+    pendingSummary,
+    pendingNetChanges,
+    pendingDeferredNetChanges,
+    pendingDeferredSummary,
+    hasDeferredOps,
+    pendingTouched,
+    sessionOpCount,
+    beginSession,
+    flushNow,
     sizeMultiplier,
   } = useAppData();
+
+  // Ref giữ pendingOps/sessionOpCount mới nhất để BackHandler không dính closure cũ.
+  const pendingOpsRef = useRef(pendingOps);
+  pendingOpsRef.current = pendingOps;
+  const sessionOpCountRef = useRef(sessionOpCount);
+  sessionOpCountRef.current = sessionOpCount;
+  const hasDeferredOpsRef = useRef(hasDeferredOps);
+  hasDeferredOpsRef.current = hasDeferredOps;
+  const pendingDeferredSummaryRef = useRef(pendingDeferredSummary);
+  pendingDeferredSummaryRef.current = pendingDeferredSummary;
+  const pendingDeferredNetChangesRef = useRef(pendingDeferredNetChanges);
+  pendingDeferredNetChangesRef.current = pendingDeferredNetChanges;
+
   const [screen, setScreen] = useState<Screen>('main');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailStack, setDetailStack] = useState<string[]>([]);
@@ -74,6 +110,10 @@ export default function HomeScreen() {
   // Lưu vị trí cuộn của danh sách lưới chính để phục hồi khi đóng màn hình chi tiết
   const scrollOffsetRef = useRef(0);
   const gridScrollRef = useRef<ScrollViewInstance>(null);
+  const undoFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [undoFeedback, setUndoFeedback] = useState<string | null>(null);
+  const exitLockRef = useRef(false);
+  const [exitRequested, setExitRequested] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [tagFilter, setTagFilter] = useState<string>('all');
@@ -176,11 +216,8 @@ export default function HomeScreen() {
   const isFiltering = selectedFilterTags.length > 0 || tagFilter !== 'all';
 
   // Đường dẫn "thuộc X › Y" cho một bộ (bỏ chính nó); null nếu bộ ở gốc.
-  const pathTextFor = (id: string): string | null => {
-    const path = getPath(id, seriesList);
-    if (path.length <= 1) return null;
-    return `thuộc ${path.slice(0, -1).map((s) => s.name).join(' › ')}`;
-  };
+  const pathTextFor = (id: string): string | null =>
+    getCompactPath(id, seriesList, { includeSelf: false, leading: 'thuộc ' });
 
   // Breadcrumb và danh sách con của bộ đang xem chi tiết (suy trực tiếp từ seriesList).
   const detailPath = useMemo(
@@ -195,6 +232,21 @@ export default function HomeScreen() {
       .sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }));
   }, [selectedId, seriesList]);
 
+  // Các id cần viền vàng trên lưới: bộ bị chạm + mọi tổ tiên (để bộ gốc sáng khi hậu duệ bị chạm).
+  const touchedHighlightIds = useMemo(
+    () => getHighlightedSeriesIds(pendingTouched.seriesIds, seriesList),
+    [pendingTouched, seriesList],
+  );
+
+  // Tập thường/đặc biệt bị chạm của ĐÚNG bộ đang mở (đọc lại khi đổi bộ qua điều hướng lồng).
+  const detailHighlight = useMemo(() => {
+    const touched = pendingTouched.chapters.get(selectedId ?? '');
+    return {
+      chapterNumbers: touched?.numbers ?? EMPTY_NUMBER_SET,
+      specialIds: touched?.specialIds ?? EMPTY_STRING_SET,
+    };
+  }, [pendingTouched, selectedId]);
+
   const copyImageToAppStorage = async (uri: string) => {
     const extension = uri.split('.').pop()?.split('?')[0] || 'jpg';
     const destination = `${FileSystem.documentDirectory}manga-image-${Date.now()}.${extension}`;
@@ -204,7 +256,8 @@ export default function HomeScreen() {
 
   const savePickedImage = async (kind: 'cover' | 'gallery', uri: string) => {
     const storedUri = await copyImageToAppStorage(uri);
-    setSeriesList((prev) => prev.map((series) => {
+    const cur: MangaSeries[] = getSeriesList();
+    const nextList: MangaSeries[] = cur.map((series) => {
       if (series.id !== selectedId) return series;
       if (kind === 'cover') return { ...series, coverImageUri: storedUri };
       const gallery = series.galleryImageUris || [];
@@ -213,7 +266,8 @@ export default function HomeScreen() {
         return series;
       }
       return { ...series, galleryImageUris: [...gallery, storedUri] };
-    }));
+    });
+    record('Lưu ảnh bộ truyện', nextList, { history: 'none' });
     setSelectedImageUri(storedUri);
   };
 
@@ -271,33 +325,77 @@ export default function HomeScreen() {
 
   const removeSeriesImage = (kind: 'cover' | 'gallery', uri?: string) => {
     if (!selectedId) return;
-    setSeriesList((prev) => prev.map((series) => {
+    const cur: MangaSeries[] = getSeriesList();
+    const nextList: MangaSeries[] = cur.map((series) => {
       if (series.id !== selectedId) return series;
       if (kind === 'cover') return { ...series, coverImageUri: undefined };
       return { ...series, galleryImageUris: (series.galleryImageUris || []).filter((item) => item !== uri) };
-    }));
+    });
+    record('Xóa ảnh bộ truyện', nextList, { history: 'none' });
   };
 
   const handleDeleteSeries = (id: string) => {
-    const series = seriesList.find((s) => s.id === id);
-    if (!series) return;
+    const summary = getDeleteSummary(id, seriesList);
+    if (!summary.found) return;
+
+    const performDelete = (deleteChildren: boolean) => {
+      const result = deleteSeries(id, { deleteChildren });
+      if (!result.ok) {
+        Alert.alert('Không thể xóa', result.error ?? groupErrorToMessage(result.code ?? 'not-found'));
+        return;
+      }
+
+      const deletedIds = new Set(
+        seriesList.filter((s) => !result.seriesList.some((r) => r.id === s.id)).map((s) => s.id),
+      );
+
+      // Dọn ngăn xếp điều hướng: gỡ mọi id đã xóa, bỏ qua id không còn tồn tại.
+      let nextStack = detailStack.filter((stackId) => !deletedIds.has(stackId));
+      while (nextStack.length > 0 && !result.seriesList.some((s) => s.id === nextStack[nextStack.length - 1])) {
+        nextStack = nextStack.slice(0, -1);
+      }
+      if (nextStack.length === 0) {
+        goToMainScreen();
+      } else {
+        setDetailStack(nextStack);
+        setSelectedId(nextStack[nextStack.length - 1]);
+        setChapterFilter('all');
+      }
+
+      // Đóng modal chỉnh sửa nếu đang mở cho một bộ đã xóa và reset nháp liên quan.
+      if (editingSeriesId && deletedIds.has(editingSeriesId)) {
+        setShowCreateModal(false);
+        resetCreateForm();
+      }
+    };
+
+    if (summary.directChildren === 0) {
+      Alert.alert(
+        'Xác nhận xóa',
+        `Bạn có chắc muốn xóa bộ truyện "${summary.name}"? Hành động này không thể hoàn tác.`,
+        [
+          { text: 'Hủy', style: 'cancel' },
+          { text: 'Xóa', style: 'destructive', onPress: () => performDelete(false) },
+        ],
+      );
+      return;
+    }
+
+    const keepNote = summary.newParentName
+      ? `Nếu chọn "Chỉ xóa bộ này", ${summary.directChildren} bộ con trực tiếp sẽ chuyển lên "${summary.newParentName}".`
+      : 'Nếu chọn "Chỉ xóa bộ này", các bộ con trực tiếp sẽ thành bộ độc lập.';
+
     Alert.alert(
       'Xác nhận xóa',
-      `Bạn có chắc muốn xóa bộ truyện "${series.name}"? Hành động này không thể hoàn tác.`,
+      `Bộ "${summary.name}" có ${summary.directChildren} bộ con trực tiếp và ${summary.descendants} bộ con cháu.\n\n${keepNote}`,
       [
-        { text: 'Huỷ', style: 'cancel' },
+        { text: 'Hủy', style: 'cancel' },
         {
-          text: 'Xóa',
+          text: `Xóa cả ${summary.descendants} bộ con cháu`,
           style: 'destructive',
-          onPress: () => {
-            setSeriesList((prev) => prev.filter((s) => s.id !== id));
-            addHistory('Deleted series', `Xóa bộ truyện "${series.name}"`, series);
-            // if viewing deleted series, go back to main
-            if (selectedId === id) {
-              goToMainScreen();
-            }
-          },
+          onPress: () => performDelete(true),
         },
+        { text: 'Chỉ xóa bộ này', onPress: () => performDelete(false) },
       ],
     );
   };
@@ -353,22 +451,165 @@ export default function HomeScreen() {
     return unsubscribe;
   }, [navigation, goToMainScreen]);
 
-  // Handle Android hardware back button: close filter modal or go back from detail to main
   useEffect(() => {
-    const onBackPress = () => {
-      if (showFilterModal) {
-        setShowFilterModal(false);
-        return true;
+    const unsubscribe = (navigation as any).addListener('focus', () => {
+      beginSession();
+    });
+    return unsubscribe;
+  }, [navigation, beginSession]);
+
+  // Phản hồi nhỏ sau mỗi lần hoàn tác bằng nút Back (không dùng Alert).
+  const showUndoFeedback = useCallback((label: string) => {
+    setUndoFeedback(`Đã hoàn tác: ${label}`);
+    if (undoFeedbackTimerRef.current) {
+      clearTimeout(undoFeedbackTimerRef.current);
+    }
+    undoFeedbackTimerRef.current = setTimeout(() => {
+      setUndoFeedback(null);
+      undoFeedbackTimerRef.current = null;
+    }, 1500);
+  }, []);
+
+  // Xóa timer phản hồi khi unmount.
+  useEffect(() => {
+    return () => {
+      if (undoFeedbackTimerRef.current) {
+        clearTimeout(undoFeedbackTimerRef.current);
       }
+    };
+  }, []);
+
+  // Nút thoát: nếu có thay đổi chưa chốt thì hỏi Lưu/Hủy, ngược lại thoát ngay.
+  const requestExit = useCallback(() => {
+    if (exitLockRef.current) return;
+    exitLockRef.current = true;
+    setExitRequested(true);
+  }, []);
+
+  // Dialog dùng chung "Thay đổi chưa chốt" (Lưu / Hủy thay đổi / Ở lại).
+  // - listLines: danh sách thay đổi đã format bằng formatChangeList.
+  // - summaryLine: dòng tóm tắt "+X / −Y / ~Z".
+  // - onSave/onDiscard: thao tác dữ liệu (commit/discard) do người gọi truyền vào.
+  // - exitAfter: true => sau Lưu/Hủy sẽ flush rồi thoát app.
+  const showPendingDialog = useCallback(
+    (
+      listLines: string[],
+      summaryLine: string,
+      onSave: () => void,
+      onDiscard: () => void,
+      exitAfter: boolean,
+    ) => {
+      Alert.alert(
+        'Thay đổi chưa chốt',
+        `${summaryLine}\n\n${listLines.join('\n')}`,
+        [
+          { text: 'Ở lại', style: 'cancel' },
+          {
+            text: 'Hủy thay đổi',
+            style: 'destructive',
+            onPress: () => {
+              onDiscard();
+              if (exitAfter) requestExit();
+            },
+          },
+          {
+            text: 'Lưu',
+            onPress: () => {
+              onSave();
+              if (exitAfter) requestExit();
+            },
+          },
+        ],
+        { cancelable: true, onDismiss: () => {} },
+      );
+    },
+    [requestExit],
+  );
+
+  // Nút thoát ở header: giữ nguyên hành vi cũ (hỏi khi còn pendingOps bất kỳ).
+  const handleExitPress = useCallback(() => {
+    if (pendingOps.length === 0) {
+      requestExit();
+      return;
+    }
+    showPendingDialog(
+      formatChangeList(pendingNetChanges, 10),
+      `+${pendingSummary.added} / −${pendingSummary.removed} / ~${pendingSummary.modified}`,
+      () => commit(),
+      () => discard(),
+      true,
+    );
+  }, [pendingOps, pendingSummary, pendingNetChanges, discard, commit, requestExit, showPendingDialog]);
+
+  // Mở dialog Lưu/Hủy/Ở lại cho các thay đổi chưa chốt (deferred) từ thanh Home.
+  const openPendingDialog = useCallback(
+    (exitAfter: boolean) => {
+      showPendingDialog(
+        formatChangeList(pendingDeferredNetChanges, 10),
+        `+${pendingDeferredSummary.added} / −${pendingDeferredSummary.removed} / ~${pendingDeferredSummary.modified}`,
+        () => commit(),
+        () => discard(),
+        exitAfter,
+      );
+    },
+    [pendingDeferredNetChanges, pendingDeferredSummary, showPendingDialog, commit, discard],
+  );
+
+  // Nút "Lưu" trên thanh: chốt deferred rồi flush ngay (không thoát app).
+  const handlePendingBarSave = useCallback(() => {
+    commit();
+    void flushNow();
+  }, [commit, flushNow]);
+
+  // Handle Android hardware back button: detail -> hoàn tác từng bước -> hỏi Lưu/Hủy -> thoát.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+
+    const onBackPress = () => {
       if (screen === 'detail') {
         handleDetailBack();
+        return true;
+      }
+      if (sessionOpCountRef.current > 0) {
+        const op = pendingOpsRef.current[pendingOpsRef.current.length - 1];
+        if (undo()) {
+          showUndoFeedback(op?.label ?? '');
+        }
+        return true;
+      }
+      if (hasDeferredOpsRef.current) {
+        const s = pendingDeferredSummaryRef.current;
+        showPendingDialog(
+          formatChangeList(pendingDeferredNetChangesRef.current, 10),
+          `+${s.added} / −${s.removed} / ~${s.modified}`,
+          () => commit(),
+          () => discard(),
+          true,
+        );
         return true;
       }
       return false; // allow default behavior (exit app)
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
     return () => sub.remove();
-  }, [showFilterModal, screen, handleDetailBack]);
+  }, [screen, handleDetailBack, undo, showUndoFeedback, showPendingDialog, commit, discard]);
+
+  // Sau khi commit/discard đã render (dataRef autosave đã mới), flush rồi mới thoát.
+  // Lỗi lưu thì KHÔNG thoát và báo lỗi (cho phép thử lại).
+  useEffect(() => {
+    if (!exitRequested) return;
+    (async () => {
+      try {
+        await flushNow();
+        BackHandler.exitApp();
+      } catch (error) {
+        if (__DEV__) console.error('Flush failed on exit:', error);
+        Alert.alert('Lỗi lưu', 'Không thể lưu dữ liệu. Vui lòng thử lại.');
+        exitLockRef.current = false;
+        setExitRequested(false);
+      }
+    })();
+  }, [exitRequested, flushNow]);
 
   const allTags = useMemo(() => {
     const tags = new Set<string>();
@@ -452,11 +693,12 @@ export default function HomeScreen() {
     });
   }, [seriesList, tagFilter, selectedFilterTags, filterMatchMode]);
 
-  // Enhanced search results: matching series + matching special chapters (grouped by series)
+  // Enhanced search results: matching series + matching special chapters + matching regular chapters (by number).
   const searchResults = useMemo(() => {
     const query = searchQuery.toLowerCase().trim();
     if (!query) return null;
 
+    // Tìm theo tên bộ: giữ NGUYÊN cách cũ (hạ thường, không bỏ dấu) để không làm mất kết quả theo tên.
     const matchingSeries = seriesList.filter((series) =>
       series.name.toLowerCase().includes(query),
     );
@@ -467,7 +709,24 @@ export default function HomeScreen() {
         .map((chapter) => ({ series, chapter })),
     );
 
-    return { matchingSeries, matchingSpecialChapters };
+    // Khối bổ sung: tìm tập thường theo số. Không thay thế tìm tên ở trên.
+    const parsed = parseSearchQuery(searchQuery);
+    let matchingRegularChapters: { series: MangaSeries; chapterNumber: number; status: ChapterStatus }[] = [];
+    let regularHiddenCount = 0;
+    if (parsed) {
+      const seriesById = new Map(seriesList.map((s) => [s.id, s]));
+      const matches = findChapterMatches(seriesList, parsed, {
+        nameMatches: (series) => normalizeQueryText(series.name).includes(parsed.namePart),
+      });
+      const capped = capMatches(matches, REGULAR_SEARCH_CAP);
+      matchingRegularChapters = capped.shown.flatMap((m) => {
+        const series = seriesById.get(m.seriesId);
+        return series ? [{ series, chapterNumber: m.chapterNumber, status: m.status }] : [];
+      });
+      regularHiddenCount = capped.hiddenCount;
+    }
+
+    return { matchingSeries, matchingSpecialChapters, matchingRegularChapters, regularHiddenCount };
   }, [seriesList, searchQuery]);
 
   const selectedSeries = useMemo(
@@ -773,28 +1032,34 @@ export default function HomeScreen() {
       if (applied.addedCount > 0) groupDescriptionParts.push(`thêm ${applied.addedCount} bộ nhỏ`);
     }
 
-    // Không ghi gì nếu thật sự không có thay đổi nào.
-    if (JSON.stringify(workingList) === JSON.stringify(seriesList)) {
-      resetCreateForm();
-      setShowCreateModal(false);
-      return;
-    }
-
-    setSeriesList(workingList);
-
     let details: string;
     let action: string;
+    let label: string;
     if (isGroup) {
       details = `Chỉnh sửa bộ lớn "${name}"`;
       action = 'Edited group';
+      label = 'Sửa bộ lớn';
     } else {
       details = editingSeriesId ? `Chỉnh sửa bộ truyện "${name}"` : `Tạo bộ truyện "${name}"`;
       action = editingSeriesId ? 'Edited series' : 'Created series';
+      label = editingSeriesId ? 'Sửa bộ truyện' : 'Tạo bộ truyện';
     }
     if (groupDescriptionParts.length > 0) {
       details = `${details} · ${groupDescriptionParts.join(' · ')}`;
     }
-    addHistory(action, details, savedSeries);
+
+    const saved = record(label, workingList, {
+      history: true,
+      historyAction: action,
+      detail: details,
+      historySeries: savedSeries,
+    });
+    if (!saved) {
+      // Không ghi gì nếu thật sự không có thay đổi nào (no-op).
+      resetCreateForm();
+      setShowCreateModal(false);
+      return;
+    }
 
     resetCreateForm();
     setShowCreateModal(false);
@@ -852,46 +1117,61 @@ export default function HomeScreen() {
     if (!selectedId || !selectedSeries) return;
     const newCount = Math.max(0, Math.min(99, quantityValue));
 
+    const cur: MangaSeries[] = getSeriesList();
+    let nextList: MangaSeries[] | null = null;
+    let label = '';
+    let action = '';
+    let detail = '';
+
     if (quantityTargetType === 'regular' && quantityChapterNumber !== null) {
-      setSeriesList((prev) =>
-        prev.map((series) => {
-          if (series.id !== selectedId) return series;
-          return {
-            ...series,
-            chapters: series.chapters.map((ch) =>
-              ch.number === quantityChapterNumber
-                ? {
-                    ...ch,
-                    status: newCount > 0 ? 'owned' : 'missing',
-                    count: newCount > 0 ? newCount : undefined,
-                  }
-                : ch,
-            ),
-          };
-        }),
-      );
-      addHistory('Updated chapter quantity', `Đổi số lượng tập ${quantityChapterNumber} thành ${newCount}`, selectedSeries ?? undefined);
+      nextList = cur.map((series) => {
+        if (series.id !== selectedId) return series;
+        return {
+          ...series,
+          chapters: series.chapters.map((ch) =>
+            ch.number === quantityChapterNumber
+              ? {
+                  ...ch,
+                  status: newCount > 0 ? 'owned' : 'missing',
+                  count: newCount > 0 ? newCount : undefined,
+                }
+              : ch,
+          ),
+        };
+      });
+      label = 'Đổi số lượng tập';
+      action = 'Updated chapter quantity';
+      detail = `Đổi số lượng tập ${quantityChapterNumber} thành ${newCount}`;
     } else if (quantityTargetType === 'special' && quantitySpecialId !== null) {
       const sp = (selectedSeries.specialChapters || []).find((c) => c.id === quantitySpecialId);
       const spName = sp?.name || 'tập đặc biệt';
-      setSeriesList((prev) =>
-        prev.map((series) => {
-          if (series.id !== selectedId) return series;
-          return {
-            ...series,
-            specialChapters: (series.specialChapters || []).map((ch) =>
-              ch.id === quantitySpecialId
-                ? {
-                    ...ch,
-                    status: newCount > 0 ? 'owned' : 'missing',
-                    count: newCount > 0 ? newCount : undefined,
-                  }
-                : ch,
-            ),
-          };
-        }),
-      );
-      addHistory('Updated special chapter quantity', `Đổi số lượng ${spName} thành ${newCount}`, selectedSeries ?? undefined);
+      nextList = cur.map((series) => {
+        if (series.id !== selectedId) return series;
+        return {
+          ...series,
+          specialChapters: (series.specialChapters || []).map((ch) =>
+            ch.id === quantitySpecialId
+              ? {
+                  ...ch,
+                  status: newCount > 0 ? 'owned' : 'missing',
+                  count: newCount > 0 ? newCount : undefined,
+                }
+              : ch,
+          ),
+        };
+      });
+      label = 'Đổi số lượng tập đặc biệt';
+      action = 'Updated special chapter quantity';
+      detail = `Đổi số lượng ${spName} thành ${newCount}`;
+    }
+
+    if (nextList) {
+      record(label, nextList, {
+        history: true,
+        historyAction: action,
+        detail,
+        historySeries: selectedSeries ?? undefined,
+      });
     }
 
     setShowQuantityModal(false);
@@ -901,94 +1181,129 @@ export default function HomeScreen() {
 
   const handleToggleChapter = (chapterNumber: number) => {
     if (!selectedId) return;
-    setSeriesList((prev) =>
-      prev.map((series) => {
-        if (series.id !== selectedId) return series;
-        return {
-          ...series,
-          chapters: series.chapters.map((ch) =>
-            ch.number === chapterNumber
-              ? {
-                  ...ch,
-                  status: ch.status === 'owned' ? 'missing' : 'owned',
-                  count: ch.status === 'owned' ? undefined : 1,
-                }
-              : ch,
-          ),
-        };
-      }),
-    );
-    addHistory('Toggled chapter', `Đổi trạng thái tập ${chapterNumber}`, selectedSeries ?? undefined);
+    const cur: MangaSeries[] = getSeriesList();
+    const series = cur.find((s) => s.id === selectedId);
+    if (!series) return; // bộ không tồn tại => no-op
+    const nextSeries = toggleChapterStatus(series, chapterNumber);
+    if (!nextSeries) return; // tập không tồn tại => no-op
+    const nextList: MangaSeries[] = cur.map((s) => (s.id === selectedId ? nextSeries : s));
+    record('Đổi trạng thái tập', nextList, {
+      history: true,
+      historyAction: 'Toggled chapter',
+      detail: `Đổi trạng thái tập ${chapterNumber}`,
+      historySeries: selectedSeries ?? undefined,
+    });
   };
 
   // Nhấn giữ để thêm bản trùng (tăng số lượng bản đã có)
   const handleIncrementChapter = (chapterNumber: number) => {
-
     if (!selectedId) return;
-    setSeriesList((prev) =>
-      prev.map((series) => {
-        if (series.id !== selectedId) return series;
-        return {
-          ...series,
-          chapters: series.chapters.map((ch) =>
-            ch.number === chapterNumber
-              ? {
-                  ...ch,
-                  status: 'owned',
-                  count: (ch.count || 1) + 1,
-                }
-              : ch,
-          ),
-        };
-      }),
-    );
-    addHistory('Added duplicate chapter', `Thêm bản trùng tập ${chapterNumber}`, selectedSeries ?? undefined);
+    const cur: MangaSeries[] = getSeriesList();
+    const nextList: MangaSeries[] = cur.map((series) => {
+      if (series.id !== selectedId) return series;
+      return {
+        ...series,
+        chapters: series.chapters.map((ch) =>
+          ch.number === chapterNumber
+            ? {
+                ...ch,
+                status: 'owned',
+                count: (ch.count || 1) + 1,
+              }
+            : ch,
+        ),
+      };
+    });
+    record('Thêm bản trùng tập', nextList, {
+      history: true,
+      historyAction: 'Added duplicate chapter',
+      detail: `Thêm bản trùng tập ${chapterNumber}`,
+      historySeries: selectedSeries ?? undefined,
+    });
   };
 
   const handleToggleSpecialChapter = (specialChapterId: string) => {
-
     if (!selectedId) return;
-    setSeriesList((prev) =>
-      prev.map((series) => {
-        if (series.id !== selectedId) return series;
-        return {
-          ...series,
-          specialChapters: (series.specialChapters || []).map((chapter) =>
-            chapter.id === specialChapterId
-              ? {
-                  ...chapter,
-                  status: chapter.status === 'owned' ? 'missing' : 'owned',
-                  count: chapter.status === 'owned' ? undefined : 1,
-                }
-              : chapter,
-          ),
-        };
-      }),
-    );
-    addHistory('Toggled special chapter', 'Đổi trạng thái tập đặc biệt', selectedSeries ?? undefined);
+    const cur: MangaSeries[] = getSeriesList();
+    const nextList: MangaSeries[] = cur.map((series) => {
+      if (series.id !== selectedId) return series;
+      return {
+        ...series,
+        specialChapters: (series.specialChapters || []).map((chapter) =>
+          chapter.id === specialChapterId
+            ? {
+                ...chapter,
+                status: chapter.status === 'owned' ? 'missing' : 'owned',
+                count: chapter.status === 'owned' ? undefined : 1,
+              }
+            : chapter,
+        ),
+      };
+    });
+    record('Đổi trạng thái tập đặc biệt', nextList, {
+      history: true,
+      historyAction: 'Toggled special chapter',
+      detail: 'Đổi trạng thái tập đặc biệt',
+      historySeries: selectedSeries ?? undefined,
+    });
+  };
+
+  // Đổi trạng thái tập đặc biệt ngay tại dòng kết quả tìm kiếm (Home).
+  const handleToggleSpecialChapterInSearch = (seriesId: string, specialChapterId: string) => {
+    const cur: MangaSeries[] = getSeriesList();
+    const series = cur.find((s) => s.id === seriesId);
+    if (!series) return; // bộ không tồn tại => no-op
+    const nextSeries = toggleSpecialChapterStatus(series, specialChapterId);
+    if (!nextSeries) return; // tập đặc biệt không tồn tại => no-op
+    const nextList: MangaSeries[] = cur.map((s) => (s.id === seriesId ? nextSeries : s));
+    const sp = nextSeries.specialChapters?.find((c) => c.id === specialChapterId);
+    const spName = sp?.name ?? 'tập đặc biệt';
+    const statusLabel = sp?.status === 'owned' ? 'Đã có' : 'Chưa có';
+    record(`Đổi trạng thái tập đặc biệt ${series.name} · ${spName} · ${statusLabel}`, nextList, {
+      history: false,
+    });
+  };
+
+  // Đổi trạng thái tập thường ngay tại dòng kết quả tìm kiếm (Home).
+  const handleToggleChapterInSearch = (seriesId: string, chapterNumber: number) => {
+    const cur: MangaSeries[] = getSeriesList();
+    const series = cur.find((s) => s.id === seriesId);
+    if (!series) return; // bộ không tồn tại => no-op
+    const nextSeries = toggleChapterStatus(series, chapterNumber);
+    if (!nextSeries) return; // tập không tồn tại => no-op
+    const nextList: MangaSeries[] = cur.map((s) => (s.id === seriesId ? nextSeries : s));
+    const chapter = nextSeries.chapters.find((c) => c.number === chapterNumber);
+    const statusLabel = chapter?.status === 'owned' ? 'Đã có' : 'Chưa có';
+    record(`Đổi trạng thái tập ${series.name} · Tập ${chapterNumber} · ${statusLabel}`, nextList, {
+      history: false,
+    });
   };
 
   // Nhấn giữ để thêm bản trùng cho tập đặc biệt
   const handleIncrementSpecialChapter = (specialChapterId: string) => {
     if (!selectedId) return;
-    setSeriesList((prev) =>
-      prev.map((series) => {
-        if (series.id !== selectedId) return series;
-        return {
-          ...series,
-          specialChapters: (series.specialChapters || []).map((chapter) =>
-            chapter.id === specialChapterId
-              ? {
-                  ...chapter,
-                  status: 'owned',
-                  count: (chapter.count || 1) + 1,
-                }
-              : chapter,
-          ),
-        };
-      }),
-    );
-    addHistory('Added duplicate special chapter', 'Thêm bản trùng tập đặc biệt', selectedSeries ?? undefined);
+    const cur: MangaSeries[] = getSeriesList();
+    const nextList: MangaSeries[] = cur.map((series) => {
+      if (series.id !== selectedId) return series;
+      return {
+        ...series,
+        specialChapters: (series.specialChapters || []).map((chapter) =>
+          chapter.id === specialChapterId
+            ? {
+                ...chapter,
+                status: 'owned',
+                count: (chapter.count || 1) + 1,
+              }
+            : chapter,
+        ),
+      };
+    });
+    record('Thêm bản trùng tập đặc biệt', nextList, {
+      history: true,
+      historyAction: 'Added duplicate special chapter',
+      detail: 'Thêm bản trùng tập đặc biệt',
+      historySeries: selectedSeries ?? undefined,
+    });
   };
 
   const handleAddSpecialChapters = () => {
@@ -1002,36 +1317,44 @@ export default function HomeScreen() {
       return;
     }
 
-    setSeriesList((prev) =>
-      prev.map((series) => {
-        if (series.id !== selectedId) return series;
-        const existingNames = new Set((series.specialChapters || []).map((chapter) => chapter.name.toLowerCase()));
-        const added = names
-          .filter((name) => !existingNames.has(name.toLowerCase()))
-          .map((name, index) => ({
-            id: `${Date.now()}-${index}-${name}`,
-            name,
-            status: 'missing' as ChapterStatus,
-            tags: [],
-          }));
-        return { ...series, specialChapters: [...(series.specialChapters || []), ...added] };
-      }),
-    );
-    addHistory('Added special chapters', `Thêm ${names.length} tập đặc biệt`, selectedSeries ?? undefined);
+    const cur: MangaSeries[] = getSeriesList();
+    const nextList: MangaSeries[] = cur.map((series) => {
+      if (series.id !== selectedId) return series;
+      const existingNames = new Set((series.specialChapters || []).map((chapter) => chapter.name.toLowerCase()));
+      const added = names
+        .filter((name) => !existingNames.has(name.toLowerCase()))
+        .map((name, index) => ({
+          id: `${Date.now()}-${index}-${name}`,
+          name,
+          status: 'missing' as ChapterStatus,
+          tags: [],
+        }));
+      return { ...series, specialChapters: [...(series.specialChapters || []), ...added] };
+    });
+    record('Thêm tập đặc biệt', nextList, {
+      history: true,
+      historyAction: 'Added special chapters',
+      detail: `Thêm ${names.length} tập đặc biệt`,
+      historySeries: selectedSeries ?? undefined,
+    });
     setSpecialChapterNames('');
     setShowSpecialChapterModal(false);
   };
 
   const handleDeleteSpecialChapter = (specialChapterId: string) => {
     if (!selectedId) return;
-    setSeriesList((prev) =>
-      prev.map((series) =>
-        series.id === selectedId
-          ? { ...series, specialChapters: (series.specialChapters || []).filter((chapter) => chapter.id !== specialChapterId) }
-          : series,
-      ),
+    const cur: MangaSeries[] = getSeriesList();
+    const nextList: MangaSeries[] = cur.map((series) =>
+      series.id === selectedId
+        ? { ...series, specialChapters: (series.specialChapters || []).filter((chapter) => chapter.id !== specialChapterId) }
+        : series,
     );
-    addHistory('Deleted special chapter', 'Xóa tập đặc biệt', selectedSeries ?? undefined);
+    record('Xóa tập đặc biệt', nextList, {
+      history: true,
+      historyAction: 'Deleted special chapter',
+      detail: 'Xóa tập đặc biệt',
+      historySeries: selectedSeries ?? undefined,
+    });
   };
 
   const openSeriesOrGroup = (id: string) => {
@@ -1040,8 +1363,11 @@ export default function HomeScreen() {
 
   const renderSearchResults = () => {
     if (!searchResults) return null;
-    const { matchingSeries, matchingSpecialChapters } = searchResults;
-    const hasAny = matchingSeries.length > 0 || matchingSpecialChapters.length > 0;
+    const { matchingSeries, matchingSpecialChapters, matchingRegularChapters, regularHiddenCount } = searchResults;
+    const hasAny =
+      matchingSeries.length > 0 ||
+      matchingSpecialChapters.length > 0 ||
+      matchingRegularChapters.length > 0;
 
     if (!hasAny) {
       return (
@@ -1059,7 +1385,9 @@ export default function HomeScreen() {
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={styles.searchResultsContent}
-        showsVerticalScrollIndicator={false}>
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag">
         {matchingSeries.length > 0 && (
           <>
             <Text style={styles.searchSectionTitle}>Bộ truyện ({matchingSeries.length})</Text>
@@ -1071,6 +1399,7 @@ export default function HomeScreen() {
                 const hasChildren = (childCounts[item.id] ?? 0) > 0;
                 const hasOwnChapters = item.chapters.length > 0 || (item.specialChapters || []).length > 0;
                 const pathText = pathTextFor(item.id);
+                const isTouched = pendingTouched.seriesIds.has(item.id);
                 const metaParts: string[] = [];
                 if (hasChildren) metaParts.push(`${childCounts[item.id] ?? 0} bộ nhỏ`);
                 if (hasOwnChapters) metaParts.push(`${owned}/${total} tập`);
@@ -1100,6 +1429,9 @@ export default function HomeScreen() {
                         ]}
                       />
                     ) : null}
+                    {isTouched ? (
+                      <View pointerEvents="none" style={[styles.pendingGoldOverlay, styles.pendingGoldBorder]} />
+                    ) : null}
                   </Pressable>
                 );
               })}
@@ -1107,29 +1439,117 @@ export default function HomeScreen() {
           </>
         )}
 
+        {matchingRegularChapters.length > 0 && (
+          <>
+            <Text style={styles.searchSectionTitle}>Tập thường ({matchingRegularChapters.length})</Text>
+            <View style={styles.searchChapterList}>
+              {matchingRegularChapters.map(({ series, chapterNumber, status }) => {
+                const touched = pendingTouched.chapters.get(series.id);
+                const isTouched = touched?.numbers.has(chapterNumber) ?? false;
+                return (
+                  <View
+                    key={`${series.id}-${chapterNumber}`}
+                    style={[
+                      styles.searchChapterRow,
+                      status === 'owned' && styles.searchChapterRowOwned,
+                      isTouched && styles.pendingGoldBorder,
+                    ]}>
+                    <Pressable
+                      style={styles.searchChapterRowLeft}
+                      onPress={() => openSeriesOrGroup(series.id)}>
+                      <Ionicons
+                        name={status === 'owned' ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={18}
+                        color={status === 'owned' ? STATUS_COLORS.owned : STATUS_COLORS.missing}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.searchChapterName} numberOfLines={2}>
+                          Tập {chapterNumber}
+                        </Text>
+                        <Text style={styles.searchChapterSeries}>{series.name}</Text>
+                        {pathTextFor(series.id) ? (
+                          <Text style={styles.searchSeriesPath} numberOfLines={1}>{pathTextFor(series.id)}</Text>
+                        ) : null}
+                      </View>
+                    </Pressable>
+                    <Pressable
+                      style={[
+                        styles.searchChapterStatusCell,
+                        status === 'owned' && styles.searchChapterStatusOwned,
+                      ]}
+                      onPress={() => handleToggleChapterInSearch(series.id, chapterNumber)}
+                      hitSlop={8}>
+                      <Text
+                        style={[
+                          styles.searchChapterStatusText,
+                          status === 'owned' && styles.searchChapterStatusTextOwned,
+                        ]}>
+                        {status === 'owned' ? 'Đã có' : 'Chưa có'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
+            {regularHiddenCount > 0 && (
+              <Text style={styles.searchChapterHiddenHint}>
+                còn {regularHiddenCount} kết quả nữa, hãy gõ thêm tên bộ
+              </Text>
+            )}
+          </>
+        )}
+
         {matchingSpecialChapters.length > 0 && (
           <>
             <Text style={styles.searchSectionTitle}>Tập đặc biệt ({matchingSpecialChapters.length})</Text>
             <View style={styles.searchChapterList}>
-              {matchingSpecialChapters.map(({ series, chapter }) => (
-                <Pressable
-                  key={chapter.id}
-                  style={[styles.searchChapterRow, chapter.status === 'owned' && styles.searchChapterRowOwned]}
-                  onPress={() => openSeriesOrGroup(series.id)}>
-                  <Ionicons
-                    name={chapter.status === 'owned' ? 'checkmark-circle' : 'ellipse-outline'}
-                    size={18}
-                    color={chapter.status === 'owned' ? STATUS_COLORS.owned : STATUS_COLORS.missing}
-                  />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.searchChapterName} numberOfLines={2}>{chapter.name}</Text>
-                    <Text style={styles.searchChapterSeries}>{series.name}</Text>
-                    {pathTextFor(series.id) ? (
-                      <Text style={styles.searchSeriesPath} numberOfLines={1}>{pathTextFor(series.id)}</Text>
+              {matchingSpecialChapters.map(({ series, chapter }) => {
+                const touched = pendingTouched.chapters.get(series.id);
+                const isTouched = touched?.specialIds.has(chapter.id) ?? false;
+                return (
+                  <View
+                    key={chapter.id}
+                    style={[
+                      styles.searchChapterRow,
+                      chapter.status === 'owned' && styles.searchChapterRowOwned,
+                    ]}>
+                    <Pressable
+                      style={styles.searchChapterRowLeft}
+                      onPress={() => openSeriesOrGroup(series.id)}>
+                      <Ionicons
+                        name={chapter.status === 'owned' ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={18}
+                        color={chapter.status === 'owned' ? STATUS_COLORS.owned : STATUS_COLORS.missing}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.searchChapterName} numberOfLines={2}>{chapter.name}</Text>
+                        <Text style={styles.searchChapterSeries}>{series.name}</Text>
+                        {pathTextFor(series.id) ? (
+                          <Text style={styles.searchSeriesPath} numberOfLines={1}>{pathTextFor(series.id)}</Text>
+                        ) : null}
+                      </View>
+                    </Pressable>
+                    <Pressable
+                      style={[
+                        styles.searchChapterStatusCell,
+                        chapter.status === 'owned' && styles.searchChapterStatusOwned,
+                      ]}
+                      onPress={() => handleToggleSpecialChapterInSearch(series.id, chapter.id)}
+                      hitSlop={8}>
+                      <Text
+                        style={[
+                          styles.searchChapterStatusText,
+                          chapter.status === 'owned' && styles.searchChapterStatusTextOwned,
+                        ]}>
+                        {chapter.status === 'owned' ? 'Đã có' : 'Chưa có'}
+                      </Text>
+                    </Pressable>
+                    {isTouched ? (
+                      <View pointerEvents="none" style={[styles.pendingGoldOverlay, styles.pendingGoldBorder]} />
                     ) : null}
                   </View>
-                </Pressable>
-              ))}
+                );
+              })}
             </View>
           </>
         )}
@@ -1216,6 +1636,7 @@ export default function HomeScreen() {
                 infoLevel={infoLevel}
                 childCount={childCounts[item.id] ?? 0}
                 pathText={isFiltering ? (pathTextFor(item.id) ?? undefined) : undefined}
+                highlighted={touchedHighlightIds.has(item.id)}
                 onPress={() => openSeriesOrGroup(item.id)}
                 onLongPress={() => {
                   setSelectedId(item.id);
@@ -1228,6 +1649,9 @@ export default function HomeScreen() {
       )}
     </>
   );
+
+  const pendingDeferredCount =
+    pendingDeferredSummary.added + pendingDeferredSummary.removed + pendingDeferredSummary.modified;
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -1256,6 +1680,14 @@ export default function HomeScreen() {
             <Ionicons name="add" size={24} color="#fff" />
           </Pressable>
         )}
+        {screen === 'main' && Platform.OS === 'android' && (
+          <Pressable
+            style={styles.headerExitButton}
+            onPress={handleExitPress}
+            android_ripple={{ color: 'rgba(255,255,255,0.12)', radius: 20 }}>
+            <Ionicons name="exit-outline" size={24} color="#fff" />
+          </Pressable>
+        )}
         {saveError && (
           <View style={styles.errorIndicator}>
             <Ionicons name="alert-circle" size={16} color="#ef4444" style={{ marginRight: 4 }} />
@@ -1266,6 +1698,29 @@ export default function HomeScreen() {
 
       <View style={styles.body}>
         {renderMainScreen()}
+        {screen === 'main' && hasDeferredOps && (
+          <View style={{ paddingBottom: insets.bottom }}>
+            <View style={styles.pendingBar}>
+              <Pressable style={styles.pendingBarTextWrap} onPress={() => openPendingDialog(false)}>
+                <Text style={styles.pendingBarText}>
+                  {pendingDeferredCount} thay đổi chưa chốt
+                </Text>
+              </Pressable>
+              <Pressable
+                style={styles.pendingBarSaveBtn}
+                onPress={handlePendingBarSave}
+                android_ripple={{ color: 'rgba(255,255,255,0.2)' }}>
+                <Text style={styles.pendingBarSaveText}>Lưu</Text>
+              </Pressable>
+              <Pressable
+                style={styles.pendingBarDiscardBtn}
+                onPress={() => openPendingDialog(false)}
+                android_ripple={{ color: 'rgba(255,255,255,0.2)' }}>
+                <Text style={styles.pendingBarDiscardText}>Hủy</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
         {selectedSeries ? (
           <View style={styles.detailOverlay}>
             <MangaDetailModal
@@ -1290,6 +1745,8 @@ export default function HomeScreen() {
               onAddSpecial={() => setShowSpecialChapterModal(true)}
               onChapterPress={handleOpenQuantityModalForChapter}
               onSpecialPress={handleOpenQuantityModalForSpecial}
+              highlightedChapterNumbers={detailHighlight.chapterNumbers}
+              highlightedSpecialIds={detailHighlight.specialIds}
             />
           </View>
         ) : null}
@@ -1347,7 +1804,7 @@ export default function HomeScreen() {
                         {formNewGroupName
                           ? `Bộ lớn mới: "${formNewGroupName}" (sẽ tạo khi lưu)`
                           : formGroupId
-                            ? getPath(formGroupId, seriesList).map((s) => s.name).join(' › ')
+                            ? getCompactPath(formGroupId, seriesList, { includeSelf: true, elide: false, maxLength: 80 })
                             : 'Chưa thuộc bộ nào'}
                       </Text>
                     </View>
@@ -1583,47 +2040,46 @@ export default function HomeScreen() {
         onRequestClose={() => setPickerMode(null)}
       />
 
-      <Modal visible={showSpecialChapterModal} animationType="slide" transparent>
+      <Modal visible={showSpecialChapterModal} animationType="slide" transparent onRequestClose={() => { setShowSpecialChapterModal(false); setSpecialChapterNames(''); }}>
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={{ flex: 1 }}>
-          <TouchableWithoutFeedback style={{ flex: 1 }} onPress={Keyboard.dismiss}>
-            <View style={styles.modalOverlay}>
-              <View style={styles.modalContent}>
-                <View style={styles.modalHeader}>
-                  <Text style={styles.modalTitle}>Thêm tập đặc biệt</Text>
-                  <Pressable onPress={() => { setShowSpecialChapterModal(false); setSpecialChapterNames(''); }}>
-                    <Ionicons name="close" size={26} color="#64748b" />
-                  </Pressable>
-                </View>
-
-                <ScrollView
-                  showsVerticalScrollIndicator={false}
-                  keyboardShouldPersistTaps="handled"
-                  contentContainerStyle={{ flexGrow: 1 }}>
-                  <Text style={styles.label}>Tên tập</Text>
-                  <TextInput
-                    style={[styles.input, styles.multilineInput]}
-                    placeholder={'Mỗi dòng một tập, ví dụ:\nNgoại truyện 1\nTừ điển Pokemon\nDoremon movie'}
-                    placeholderTextColor="#94a3b8"
-                    value={specialChapterNames}
-                    onChangeText={setSpecialChapterNames}
-                    multiline
-                    textAlignVertical="top"
-                  />
-                  <Pressable style={styles.saveButton} onPress={handleAddSpecialChapters}>
-                    <Ionicons name="add-circle-outline" size={22} color="#fff" />
-                    <Text style={styles.saveButtonText}>Thêm tập</Text>
-                  </Pressable>
-                </ScrollView>
+          <View style={styles.modalOverlay}>
+            <Pressable style={styles.modalBackdrop} onPress={Keyboard.dismiss} />
+            <View style={styles.modalContent}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Thêm tập đặc biệt</Text>
+                <Pressable onPress={() => { setShowSpecialChapterModal(false); setSpecialChapterNames(''); }}>
+                  <Ionicons name="close" size={26} color="#64748b" />
+                </Pressable>
               </View>
+
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ flexGrow: 1 }}>
+                <Text style={styles.label}>Tên tập</Text>
+                <TextInput
+                  style={[styles.input, styles.multilineInput]}
+                  placeholder={'Mỗi dòng một tập, ví dụ:\nNgoại truyện 1\nTừ điển Pokemon\nDoremon movie'}
+                  placeholderTextColor="#94a3b8"
+                  value={specialChapterNames}
+                  onChangeText={setSpecialChapterNames}
+                  multiline
+                  textAlignVertical="top"
+                />
+                <Pressable style={styles.saveButton} onPress={handleAddSpecialChapters}>
+                  <Ionicons name="add-circle-outline" size={22} color="#fff" />
+                  <Text style={styles.saveButtonText}>Thêm tập</Text>
+                </Pressable>
+              </ScrollView>
             </View>
-          </TouchableWithoutFeedback>
+          </View>
         </KeyboardAvoidingView>
       </Modal>
 
       {/* Modal ảnh */}
-      <Modal visible={showGalleryModal} animationType="slide" transparent>
+      <Modal visible={showGalleryModal} animationType="slide" transparent onRequestClose={() => setShowGalleryModal(false)}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
@@ -1687,63 +2143,66 @@ export default function HomeScreen() {
 
 
       {/* Modal chỉnh tags cho tập */}
-      <Modal visible={showEditChapterModal} animationType="slide" transparent>
+      <Modal visible={showEditChapterModal} animationType="slide" transparent onRequestClose={() => setShowEditChapterModal(false)}>
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={{ flex: 1 }}>
-          <TouchableWithoutFeedback style={{ flex: 1 }} onPress={Keyboard.dismiss}>
-            <View style={styles.modalOverlay}>
-              <View style={styles.modalContent}>
-                <View style={styles.modalHeader}>
-                  <Text style={styles.modalTitle}>Chỉnh tags tập {editingChapter?.number}</Text>
-                  <Pressable onPress={() => setShowEditChapterModal(false)}>
-                    <Ionicons name="close" size={26} color="#64748b" />
-                  </Pressable>
-                </View>
-
-                <ScrollView
-                  showsVerticalScrollIndicator={false}
-                  keyboardShouldPersistTaps="handled"
-                  contentContainerStyle={{ flexGrow: 1 }}>
-                  <Text style={styles.label}>Tags (cách nhau bằng dấu phẩy)</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Ví dụ: Fanmade, Translated..."
-                    placeholderTextColor="#94a3b8"
-                    value={editingChapterTags}
-                    onChangeText={setEditingChapterTags}
-                  />
-
-                  <Pressable
-                    style={styles.saveButton}
-                    onPress={() => {
-                      if (!editingChapter) return;
-                      // save chapter tags into series
-                      setSeriesList((prev) =>
-                        prev.map((series) => {
-                          if (series.id !== selectedId) return series;
-                          return {
-                            ...series,
-                            chapters: series.chapters.map((ch) =>
-                              ch.number === editingChapter.number
-                                ? { ...ch, tags: editingChapterTags.split(',').map((t) => t.trim()).filter(Boolean) }
-                                : ch,
-                            ),
-                          };
-                        }),
-                      );
-                      addHistory('Edited chapter tags', `Chỉnh tags tập ${editingChapter.number}`, selectedSeries ?? undefined);
-                      setShowEditChapterModal(false);
-                      setEditingChapter(null);
-                      setEditingChapterTags('');
-                    }}>
-                    <Ionicons name="save-outline" size={22} color="#fff" />
-                    <Text style={styles.saveButtonText}>Lưu tags</Text>
-                  </Pressable>
-                </ScrollView>
+          <View style={styles.modalOverlay}>
+            <Pressable style={styles.modalBackdrop} onPress={Keyboard.dismiss} />
+            <View style={styles.modalContent}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Chỉnh tags tập {editingChapter?.number}</Text>
+                <Pressable onPress={() => setShowEditChapterModal(false)}>
+                  <Ionicons name="close" size={26} color="#64748b" />
+                </Pressable>
               </View>
+
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ flexGrow: 1 }}>
+                <Text style={styles.label}>Tags (cách nhau bằng dấu phẩy)</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: Fanmade, Translated..."
+                  placeholderTextColor="#94a3b8"
+                  value={editingChapterTags}
+                  onChangeText={setEditingChapterTags}
+                />
+
+                <Pressable
+                  style={styles.saveButton}
+                  onPress={() => {
+                    if (!editingChapter) return;
+                    // save chapter tags into series
+                    const cur: MangaSeries[] = getSeriesList();
+                    const nextList: MangaSeries[] = cur.map((series) => {
+                      if (series.id !== selectedId) return series;
+                      return {
+                        ...series,
+                        chapters: series.chapters.map((ch) =>
+                          ch.number === editingChapter.number
+                            ? { ...ch, tags: editingChapterTags.split(',').map((t) => t.trim()).filter(Boolean) }
+                            : ch,
+                        ),
+                      };
+                    });
+                    record('Chỉnh tags tập', nextList, {
+                      history: true,
+                      historyAction: 'Edited chapter tags',
+                      detail: `Chỉnh tags tập ${editingChapter.number}`,
+                      historySeries: selectedSeries ?? undefined,
+                    });
+                    setShowEditChapterModal(false);
+                    setEditingChapter(null);
+                    setEditingChapterTags('');
+                  }}>
+                  <Ionicons name="save-outline" size={22} color="#fff" />
+                  <Text style={styles.saveButtonText}>Lưu tags</Text>
+                </Pressable>
+              </ScrollView>
             </View>
-          </TouchableWithoutFeedback>
+          </View>
         </KeyboardAvoidingView>
       </Modal>
 
@@ -1752,67 +2211,66 @@ export default function HomeScreen() {
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={{ flex: 1 }}>
-          <TouchableWithoutFeedback style={{ flex: 1 }} onPress={Keyboard.dismiss}>
-            <View style={styles.modalOverlay}>
-              <View style={styles.modalContent}>
-                <ScrollView
-                  showsVerticalScrollIndicator={false}
-                  keyboardShouldPersistTaps="handled"
-                  contentContainerStyle={{ flexGrow: 1 }}>
-                  {/* Dòng 1: Tên bộ truyện + gạch ngang + "tập" + số tập */}
-                  <View style={styles.quantityModalHeader}>
-                    <Text style={styles.quantityModalTitle}>{getModalTitleText()}</Text>
+          <View style={styles.modalOverlay}>
+            <Pressable style={styles.modalBackdrop} onPress={Keyboard.dismiss} />
+            <View style={styles.modalContent}>
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ flexGrow: 1 }}>
+                {/* Dòng 1: Tên bộ truyện + gạch ngang + "tập" + số tập */}
+                <View style={styles.quantityModalHeader}>
+                  <Text style={styles.quantityModalTitle}>{getModalTitleText()}</Text>
+                </View>
+
+                {/* Dòng 2: Ô hiển thị số lượng tập ở giữa, bên trái là dấu trừ, bên phải là dấu cộng (0-99) */}
+                <View style={styles.quantityControlRow}>
+                  <Pressable
+                    style={[styles.quantityStepBtn, quantityValue <= 0 && styles.quantityStepBtnDisabled]}
+                    onPress={() => setQuantityValue((prev) => Math.max(0, prev - 1))}
+                    disabled={quantityValue <= 0}>
+                    <Ionicons name="remove" size={24} color={quantityValue <= 0 ? '#cbd5e1' : '#4338ca'} />
+                  </Pressable>
+
+                  <View style={styles.quantityDisplayBox}>
+                    <TextInput
+                      style={styles.quantityDisplayText}
+                      keyboardType="number-pad"
+                      value={String(quantityValue)}
+                      onChangeText={(text) => {
+                        const cleaned = text.replace(/[^0-9]/g, '');
+                        if (cleaned === '') {
+                          setQuantityValue(0);
+                        } else {
+                          const num = parseInt(cleaned, 10);
+                          setQuantityValue(Math.max(0, Math.min(99, num)));
+                        }
+                      }}
+                      maxLength={2}
+                      selectTextOnFocus
+                    />
                   </View>
 
-                  {/* Dòng 2: Ô hiển thị số lượng tập ở giữa, bên trái là dấu trừ, bên phải là dấu cộng (0-99) */}
-                  <View style={styles.quantityControlRow}>
-                    <Pressable
-                      style={[styles.quantityStepBtn, quantityValue <= 0 && styles.quantityStepBtnDisabled]}
-                      onPress={() => setQuantityValue((prev) => Math.max(0, prev - 1))}
-                      disabled={quantityValue <= 0}>
-                      <Ionicons name="remove" size={24} color={quantityValue <= 0 ? '#cbd5e1' : '#4338ca'} />
-                    </Pressable>
+                  <Pressable
+                    style={[styles.quantityStepBtn, quantityValue >= 99 && styles.quantityStepBtnDisabled]}
+                    onPress={() => setQuantityValue((prev) => Math.min(99, prev + 1))}
+                    disabled={quantityValue >= 99}>
+                    <Ionicons name="add" size={24} color={quantityValue >= 99 ? '#cbd5e1' : '#4338ca'} />
+                  </Pressable>
+                </View>
 
-                    <View style={styles.quantityDisplayBox}>
-                      <TextInput
-                        style={styles.quantityDisplayText}
-                        keyboardType="number-pad"
-                        value={String(quantityValue)}
-                        onChangeText={(text) => {
-                          const cleaned = text.replace(/[^0-9]/g, '');
-                          if (cleaned === '') {
-                            setQuantityValue(0);
-                          } else {
-                            const num = parseInt(cleaned, 10);
-                            setQuantityValue(Math.max(0, Math.min(99, num)));
-                          }
-                        }}
-                        maxLength={2}
-                        selectTextOnFocus
-                      />
-                    </View>
-
-                    <Pressable
-                      style={[styles.quantityStepBtn, quantityValue >= 99 && styles.quantityStepBtnDisabled]}
-                      onPress={() => setQuantityValue((prev) => Math.min(99, prev + 1))}
-                      disabled={quantityValue >= 99}>
-                      <Ionicons name="add" size={24} color={quantityValue >= 99 ? '#cbd5e1' : '#4338ca'} />
-                    </Pressable>
-                  </View>
-
-                  {/* Dòng 3: Hủy và Xác nhận */}
-                  <View style={styles.quantityActionRow}>
-                    <Pressable style={styles.quantityCancelBtn} onPress={() => setShowQuantityModal(false)}>
-                      <Text style={styles.quantityCancelBtnText}>Hủy</Text>
-                    </Pressable>
-                    <Pressable style={styles.quantityConfirmBtn} onPress={handleConfirmQuantityModal}>
-                      <Text style={styles.quantityConfirmBtnText}>Xác nhận</Text>
-                    </Pressable>
-                  </View>
-                </ScrollView>
-              </View>
+                {/* Dòng 3: Hủy và Xác nhận */}
+                <View style={styles.quantityActionRow}>
+                  <Pressable style={styles.quantityCancelBtn} onPress={() => setShowQuantityModal(false)}>
+                    <Text style={styles.quantityCancelBtnText}>Hủy</Text>
+                  </Pressable>
+                  <Pressable style={styles.quantityConfirmBtn} onPress={handleConfirmQuantityModal}>
+                    <Text style={styles.quantityConfirmBtnText}>Xác nhận</Text>
+                  </Pressable>
+                </View>
+              </ScrollView>
             </View>
-          </TouchableWithoutFeedback>
+          </View>
         </KeyboardAvoidingView>
       </Modal>
 
@@ -1825,6 +2283,14 @@ export default function HomeScreen() {
         onCancel={() => setCropSource(null)}
         onConfirm={handleCropConfirm}
       />
+
+      {undoFeedback && (
+        <View pointerEvents="none" style={styles.undoFeedbackWrap}>
+          <View style={styles.undoFeedbackBanner}>
+            <Text style={styles.undoFeedbackText}>{undoFeedback}</Text>
+          </View>
+        </View>
+      )}
     </SafeAreaView>
   );
 }

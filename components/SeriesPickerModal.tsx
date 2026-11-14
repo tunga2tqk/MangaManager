@@ -16,7 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { styles } from '@/styles/homeStyles';
 import type { MangaSeries } from '@/types';
-import { getPath, groupErrorToMessage } from '@/utils/groupOps';
+import { getCompactPath, groupErrorToMessage } from '@/utils/groupOps';
 import { normalizeSearch } from '@/utils/text';
 
 interface SeriesPickerModalProps {
@@ -58,11 +58,12 @@ export default function SeriesPickerModal({
     return candidates.filter((s) => normalizeSearch(s.name).includes(q));
   }, [candidates, query]);
 
-  const pathText = (seriesId: string): string | null => {
-    const ancestors = getPath(seriesId, allSeries).slice(0, -1);
-    if (ancestors.length === 0) return null;
-    return `thuộc ${ancestors.map((a) => a.name).join(' › ')}`;
-  };
+  const pathText = (seriesId: string): string | null =>
+    getCompactPath(seriesId, allSeries, {
+      includeSelf: false,
+      leading: 'thuộc ',
+      maxLength: 40,
+    });
 
   const handleCreate = () => {
     if (!onCreateGroup) return;

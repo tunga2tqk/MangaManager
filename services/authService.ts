@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { UserProfile } from '@/types/auth';
+import { classifySheetsResponse, interpretSimpleOk } from '@/utils/sheetsResponse';
 
 export const STORAGE_KEY_USER = '@manga_user_session';
 export const STORAGE_KEY_WEB_CLIENT_ID = '@manga_google_web_client_id';
@@ -33,7 +34,13 @@ export async function syncUserToGoogleSheets(userToSync: UserProfile, customEndp
         },
       }),
     });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const text = await response.text();
+    const classification = classifySheetsResponse(response.status, text);
+    const result = interpretSimpleOk(classification);
+    if (!result.ok) {
+      const detail = classification.snippet ? ` Chi tiết: ${classification.snippet}` : '';
+      return { success: false, message: `Đồng bộ thất bại: ${result.message}${detail}` };
+    }
     return { success: true, message: 'Đồng bộ người dùng thành công!' };
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Lỗi kết nối';

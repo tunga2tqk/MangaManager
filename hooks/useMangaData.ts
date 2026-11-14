@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { INITIAL_ATTRIBUTE_GROUPS, INITIAL_SERIES } from '@/constants/seedData';
@@ -23,6 +23,21 @@ import {
   type DetachResult,
   type MoveResult,
 } from '@/utils/groupOps';
+import {
+  applyInverseChanges,
+  createPendingOp,
+  diffSeriesLists,
+  journalPush,
+  journalUndo,
+  netChanges,
+  netChangesOfMode,
+  resolveHistoryMode,
+  summarizeChanges,
+  summarizePendingOps,
+  touchedByDeferred,
+  type HistoryMode,
+  type PendingOp,
+} from '@/utils/opLog';
 
 export interface ChangeHistoryEntry {
   timestamp: string;
@@ -33,6 +48,7 @@ export interface ChangeHistoryEntry {
 }
 
 const DATA_FILE = FileSystem.documentDirectory + 'mangamanager-data.json';
+const DATA_TMP_FILE = DATA_FILE + '.tmp';
 
 // Tạo bộ truyện Hexman 9x với danh sách tập đặc biệt
 function buildHexmanSeries(): MangaSeries {
@@ -56,27 +72,42 @@ function buildHexmanSeries(): MangaSeries {
  * - Tự động lưu (debounce) mỗi khi dữ liệu thay đổi.
  */
 export function useMangaData() {
-  const [seriesList, setSeriesList] = useState<MangaSeries[]>([]);
+  const [seriesList, setSeriesListRaw] = useState<MangaSeries[]>([]);
   const [changeHistory, setChangeHistory] = useState<ChangeHistoryEntry[]>([]);
   const [attributeGroups, setAttributeGroups] = useState<AttributeGroup[]>([]);
   const [dataLoaded, setDataLoaded] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  const seriesListRef = useRef<MangaSeries[]>(seriesList);
+  const [pendingOps, setPendingOps] = useState<PendingOp[]>([]);
+  const pendingOpsRef = useRef<PendingOp[]>(pendingOps);
+  const [sessionBase, setSessionBase] = useState(0);
+  const sessionBaseRef = useRef(0);
+
   // Load dữ liệu đã lưu khi mount
   useEffect(() => {
     (async () => {
       try {
-        const fileData = await loadDataFromFile<{
+        let fileData = await loadDataFromFile<{
           seriesList?: MangaSeries[];
           history?: ChangeHistoryEntry[];
           attributeGroups?: AttributeGroup[];
         }>(DATA_FILE);
 
+        // Nếu file chính không tồn tại hoặc đọc/parse lỗi, thử phục hồi từ file tạm (.tmp)
+        if (!fileData) {
+          fileData = await loadDataFromFile<{
+            seriesList?: MangaSeries[];
+            history?: ChangeHistoryEntry[];
+            attributeGroups?: AttributeGroup[];
+          }>(DATA_TMP_FILE);
+        }
+
         if (fileData?.seriesList && Array.isArray(fileData.seriesList) && fileData.seriesList.length > 0) {
-          setSeriesList(normalizeSeriesList(fileData.seriesList));
+          commitSeriesList(normalizeSeriesList(fileData.seriesList));
           setChangeHistory(fileData.history || []);
         } else {
-          setSeriesList(normalizeSeriesList([buildHexmanSeries(), ...INITIAL_SERIES]));
+          commitSeriesList(normalizeSeriesList([buildHexmanSeries(), ...INITIAL_SERIES]));
           setChangeHistory([]);
         }
 
@@ -94,8 +125,14 @@ export function useMangaData() {
   }, []);
 
   // Tự động lưu (debounce 1 giây)
-  useAutoSave(
-    { seriesList, history: changeHistory, attributeGroups },
+  // useMemo để timer chỉ restart khi dữ liệu thật sự thay đổi, không restart mỗi render
+  const autoSaveData = useMemo(
+    () => ({ seriesList, history: changeHistory, attributeGroups }),
+    [seriesList, changeHistory, attributeGroups],
+  );
+
+  const { flush } = useAutoSave(
+    autoSaveData,
     DATA_FILE,
     {
       delay: 1000,
@@ -110,6 +147,8 @@ export function useMangaData() {
     },
   );
 
+  const flushNow = useCallback((): Promise<void> => flush(), [flush]);
+
   const addHistory = useCallback((action: string, details?: string, series?: MangaSeries) => {
     const entry: ChangeHistoryEntry = {
       timestamp: new Date().toISOString(),
@@ -120,6 +159,163 @@ export function useMangaData() {
     };
     setChangeHistory((prev) => [entry, ...prev]);
   }, []);
+
+  const commitSeriesList = useCallback(
+    (next: MangaSeries[] | ((prev: MangaSeries[]) => MangaSeries[])) => {
+      const resolved = typeof next === 'function' ? next(seriesListRef.current) : next;
+      seriesListRef.current = resolved;
+      setSeriesListRaw(resolved);
+    },
+    [],
+  );
+
+  // Setter đồng bộ: mọi cập nhật seriesList (kể cả từ context) đều phải đi qua
+  // commitSeriesList để seriesListRef luôn khớp state, tránh mất dữ liệu ở thao tác kế tiếp.
+  const setSeriesList = useCallback(
+    (next: MangaSeries[] | ((prev: MangaSeries[]) => MangaSeries[])) => {
+      commitSeriesList(next);
+    },
+    [commitSeriesList],
+  );
+
+  const commitPendingOps = useCallback((next: PendingOp[]) => {
+    pendingOpsRef.current = next;
+    setPendingOps(next);
+  }, []);
+
+  const getSeriesList = useCallback((): MangaSeries[] => seriesListRef.current, []);
+
+  const pendingSummary = useMemo(() => summarizePendingOps(pendingOps), [pendingOps]);
+  const pendingNetChanges = useMemo(() => netChanges(pendingOps), [pendingOps]);
+  const pendingDeferredNetChanges = useMemo(
+    () => netChangesOfMode(pendingOps, 'deferred'),
+    [pendingOps],
+  );
+  const pendingDeferredSummary = useMemo(
+    () => summarizeChanges(pendingDeferredNetChanges),
+    [pendingDeferredNetChanges],
+  );
+  const pendingTouched = useMemo(() => touchedByDeferred(pendingOps), [pendingOps]);
+  const hasDeferredOps = useMemo(
+    () => pendingOps.some((op) => op.historyMode === 'deferred'),
+    [pendingOps],
+  );
+  const sessionOpCount = Math.max(0, pendingOps.length - sessionBase);
+
+  const record = useCallback(
+    (
+      label: string,
+      after: MangaSeries[],
+      opts?: {
+        detail?: string;
+        history?: boolean | 'none';
+        historyAction?: string;
+        historySeries?: MangaSeries;
+      },
+    ): boolean => {
+      const requestedMode: HistoryMode =
+        opts?.history === 'none' ? 'none' : opts?.history === false ? 'deferred' : 'now';
+      const historyMode: HistoryMode = resolveHistoryMode(requestedMode, pendingOpsRef.current);
+
+      const cur = seriesListRef.current;
+      if (after === cur) return false;
+      const diff = diffSeriesLists(cur, after);
+      if (diff.length === 0) return false;
+
+      commitSeriesList(after);
+
+      const op = createPendingOp(label, diff, { detail: opts?.detail, historyMode });
+      const prev = pendingOpsRef.current;
+      const next = journalPush({ ops: prev, truncated: false }, op);
+      const dropped = prev.length + 1 - next.ops.length;
+      if (dropped > 0) {
+        sessionBaseRef.current = Math.max(0, sessionBaseRef.current - dropped);
+        setSessionBase(sessionBaseRef.current);
+      }
+      commitPendingOps(next.ops);
+
+      if (historyMode === 'now') {
+        addHistory(opts?.historyAction ?? label, opts?.detail, opts?.historySeries);
+      }
+
+      return true;
+    },
+    [addHistory, commitSeriesList, commitPendingOps],
+  );
+
+  const undo = useCallback((): boolean => {
+    const prev = pendingOpsRef.current;
+    if (prev.length === 0) return false;
+    const { state, undoneOp } = journalUndo({ ops: prev, truncated: false });
+    if (!undoneOp) return false;
+    commitSeriesList(applyInverseChanges(undoneOp.changes, seriesListRef.current));
+    commitPendingOps(state.ops);
+    if (undoneOp.historyMode === 'now') {
+      addHistory('Đã hoàn tác', undoneOp.label);
+    }
+    return true;
+  }, [addHistory, commitSeriesList, commitPendingOps]);
+
+  const undoAll = useCallback((): boolean => {
+    const ops = pendingOpsRef.current;
+    if (ops.length === 0) return false;
+    let working = seriesListRef.current;
+    let nowCount = 0;
+    for (let i = ops.length - 1; i >= 0; i--) {
+      working = applyInverseChanges(ops[i].changes, working);
+      if (ops[i].historyMode === 'now') nowCount += 1;
+    }
+    commitSeriesList(working);
+    commitPendingOps([]);
+    sessionBaseRef.current = 0;
+    setSessionBase(0);
+    if (nowCount > 0) {
+      addHistory(`Đã hoàn tác ${ops.length} thao tác`);
+    }
+    return true;
+  }, [addHistory, commitSeriesList, commitPendingOps]);
+
+  const commit = useCallback(
+    (historyLabel?: string) => {
+      const ops = pendingOpsRef.current;
+      const deferred = ops.filter((op) => op.historyMode === 'deferred');
+      if (deferred.length === 0) return;
+      const summary = summarizePendingOps(deferred);
+      const details = `+${summary.added} / −${summary.removed} / ~${summary.modified}`;
+      addHistory(historyLabel ?? 'Đã chốt thay đổi', details);
+      commitPendingOps([]);
+      sessionBaseRef.current = 0;
+      setSessionBase(0);
+    },
+    [addHistory, commitPendingOps],
+  );
+
+  const discard = useCallback((): boolean => {
+    if (pendingOpsRef.current.length === 0) return false;
+    undoAll();
+    if (pendingOpsRef.current.length > 0) {
+      commitPendingOps([]);
+      sessionBaseRef.current = 0;
+      setSessionBase(0);
+    }
+    return true;
+  }, [undoAll, commitPendingOps]);
+
+  const clear = useCallback(() => {
+    commitPendingOps([]);
+    sessionBaseRef.current = 0;
+    setSessionBase(0);
+  }, [commitPendingOps]);
+
+  const beginSession = useCallback(() => {
+    const ops = pendingOpsRef.current;
+    if (!ops.some((op) => op.historyMode === 'deferred')) {
+      clear();
+    } else {
+      sessionBaseRef.current = ops.length;
+      setSessionBase(ops.length);
+    }
+  }, [clear]);
 
   const addGroup = useCallback((name: string) => {
     const trimmed = name.trim();
@@ -161,10 +357,11 @@ export function useMangaData() {
   }, []);
 
   const resetToSeed = useCallback(() => {
-    setSeriesList(normalizeSeriesList([buildHexmanSeries(), ...INITIAL_SERIES]));
+    commitSeriesList(normalizeSeriesList([buildHexmanSeries(), ...INITIAL_SERIES]));
     setChangeHistory([]);
     setAttributeGroups(INITIAL_ATTRIBUTE_GROUPS);
-  }, []);
+    clear();
+  }, [clear, commitSeriesList]);
 
   const getGroups = useCallback(() => getGroupsPure(seriesList), [seriesList]);
 
@@ -195,27 +392,35 @@ export function useMangaData() {
 
   const createGroup = useCallback(
     (name: string): CreateGroupResult => {
-      const result = computeCreateGroup(name, seriesList);
-      if (result.ok && result.group && result.seriesList !== seriesList) {
-        setSeriesList(result.seriesList);
-        addHistory('Created group', `Tạo bộ lớn "${result.group.name}"`, result.group);
+      const result = computeCreateGroup(name, seriesListRef.current);
+      if (result.ok && result.group) {
+        record('Tạo bộ lớn', result.seriesList, {
+          history: true,
+          historyAction: 'Created group',
+          detail: `Tạo bộ lớn "${result.group.name}"`,
+          historySeries: result.group,
+        });
       }
       return result;
     },
-    [seriesList, addHistory],
+    [record],
   );
 
   const moveIntoGroup = useCallback(
     (seriesId: string, groupId: string, options?: { force?: boolean }): MoveResult => {
-      const result = computeMoveIntoGroup(seriesId, groupId, seriesList, options);
-      if (result.ok && result.moved && result.seriesList !== seriesList) {
-        setSeriesList(result.seriesList);
-        const targetName = seriesList.find((s) => s.id === groupId)?.name ?? groupId;
-        addHistory('Moved into group', `Đưa "${result.moved.name}" vào "${targetName}"`, result.moved);
+      const result = computeMoveIntoGroup(seriesId, groupId, seriesListRef.current, options);
+      if (result.ok && result.moved) {
+        const targetName = seriesListRef.current.find((s) => s.id === groupId)?.name ?? groupId;
+        record('Di chuyển vào nhóm', result.seriesList, {
+          history: true,
+          historyAction: 'Moved into group',
+          detail: `Đưa "${result.moved.name}" vào "${targetName}"`,
+          historySeries: result.moved,
+        });
       }
       return result;
     },
-    [seriesList, addHistory],
+    [record],
   );
 
   const addChildToGroup = useCallback(
@@ -226,30 +431,37 @@ export function useMangaData() {
 
   const detachFromGroup = useCallback(
     (seriesId: string): DetachResult => {
-      const result = computeDetachFromGroup(seriesId, seriesList);
-      if (result.ok && result.detached && result.seriesList !== seriesList) {
-        setSeriesList(result.seriesList);
-        addHistory('Detached from group', `Tách "${result.detached.name}" về gốc`, result.detached);
+      const result = computeDetachFromGroup(seriesId, seriesListRef.current);
+      if (result.ok && result.detached) {
+        record('Tách khỏi nhóm', result.seriesList, {
+          history: true,
+          historyAction: 'Detached from group',
+          detail: `Tách "${result.detached.name}" về gốc`,
+          historySeries: result.detached,
+        });
       }
       return result;
     },
-    [seriesList, addHistory],
+    [record],
   );
 
   const deleteSeries = useCallback(
     (seriesId: string, options: { deleteChildren: boolean }): DeleteSeriesResult => {
-      const result = computeDeleteSeries(seriesId, seriesList, options);
-      if (result.ok && result.seriesList !== seriesList) {
-        setSeriesList(result.seriesList);
-        const name = seriesList.find((s) => s.id === seriesId)?.name ?? seriesId;
+      const result = computeDeleteSeries(seriesId, seriesListRef.current, options);
+      if (result.ok) {
+        const name = seriesListRef.current.find((s) => s.id === seriesId)?.name ?? seriesId;
         const details = options.deleteChildren
           ? `Xóa "${name}" cùng ${result.deletedChildrenCount ?? 0} bộ con cháu`
           : `Xóa "${name}", ${result.promotedChildrenCount ?? 0} bộ con lên một cấp`;
-        addHistory('Deleted series', details);
+        record('Xóa bộ truyện', result.seriesList, {
+          history: true,
+          historyAction: 'Deleted series',
+          detail: details,
+        });
       }
       return result;
     },
-    [seriesList, addHistory],
+    [record],
   );
 
   const isCyclic = useCallback(
@@ -271,6 +483,23 @@ export function useMangaData() {
     removeTagFromGroup,
     dataLoaded,
     saveError,
+    flushNow,
+    pendingOps,
+    pendingSummary,
+    pendingNetChanges,
+    pendingDeferredNetChanges,
+    pendingDeferredSummary,
+    pendingTouched,
+    hasDeferredOps,
+    sessionOpCount,
+    getSeriesList,
+    beginSession,
+    record,
+    undo,
+    undoAll,
+    commit,
+    discard,
+    clear,
     addHistory,
     getGroups,
     getChildren,

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 
@@ -9,16 +10,20 @@ import { loadDataFromFile } from '@/hooks/use-auto-save';
 import { DEFAULT_BACKUP_ENDPOINT } from '@/services/authService';
 import type { AttributeGroup, MangaSeries } from '@/types';
 import {
-  normalizeSeriesList,
   type CreateGroupResult,
   type DeleteSeriesResult,
   type DetachResult,
   type MoveResult,
 } from '@/utils/groupOps';
+import { buildRestoreList, parseImportJson } from '@/utils/importOps';
+import type { ChangeSummary, PendingOp, SeriesChange, TouchedByDeferred } from '@/utils/opLog';
+import { makeBackupFileName } from '@/utils/exportFileName';
+import { classifySheetsResponse, interpretBackupResponse } from '@/utils/sheetsResponse';
 
 const BACKUP_SETTINGS_FILE =
   FileSystem.documentDirectory + 'mangamanager-backup-settings.json';
 const SETTINGS_FILE = FileSystem.documentDirectory + 'mangamanager-settings.json';
+const EXPORT_DIR_URI_KEY = 'exportDirUri';
 
 interface AppDataContextValue {
   seriesList: MangaSeries[];
@@ -34,6 +39,23 @@ interface AppDataContextValue {
   dataLoaded: boolean;
   saveError: string | null;
   addHistory: (action: string, details?: string, series?: MangaSeries) => void;
+  pendingOps: PendingOp[];
+  pendingSummary: ChangeSummary;
+  pendingNetChanges: SeriesChange[];
+  pendingDeferredNetChanges: SeriesChange[];
+  pendingDeferredSummary: ChangeSummary;
+  pendingTouched: TouchedByDeferred;
+  hasDeferredOps: boolean;
+  sessionOpCount: number;
+  flushNow: () => Promise<void>;
+  getSeriesList: () => MangaSeries[];
+  beginSession: () => void;
+  record: (label: string, after: MangaSeries[], opts?: { detail?: string; history?: boolean | 'none'; historyAction?: string; historySeries?: MangaSeries }) => boolean;
+  undo: () => boolean;
+  undoAll: () => boolean;
+  commit: (historyLabel?: string) => void;
+  discard: () => boolean;
+  clear: () => void;
   resetToSeed: () => void;
   getGroups: () => MangaSeries[];
   getChildren: (parentId: string) => MangaSeries[];
@@ -59,9 +81,100 @@ interface AppDataContextValue {
   backupToGoogleSheets: (automatic?: boolean) => Promise<void>;
   restoreFromGoogleSheets: () => Promise<void>;
   shareExportFile: (format: 'json' | 'csv') => Promise<void>;
+  saveExportFileToDevice: (format: 'json' | 'csv') => Promise<void>;
+  changeExportDirectory: () => Promise<void>;
+  hasSavedExportDir: boolean;
 }
 
 const AppDataContext = createContext<AppDataContextValue | undefined>(undefined);
+
+type SaveToDirectoryResult =
+  | { ok: true; fileName: string; directoryName: string | null }
+  | { ok: false; message: string };
+
+function isDuplicateError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  const m = message.toLowerCase();
+  return (
+    m.includes('already exists') ||
+    m.includes('exists') ||
+    m.includes('duplicate') ||
+    m.includes('trùng') ||
+    m.includes('tồn tại')
+  );
+}
+
+function friendlySaveErrorMessage(err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  if (/no space|insufficient|enospc|disk full/i.test(message)) {
+    return 'Bộ nhớ máy đã đầy nên không thể lưu file.';
+  }
+  if (/permission|denied|security|access denied/i.test(message)) {
+    return 'Không có quyền ghi vào thư mục đã chọn. Hãy chọn lại thư mục khác.';
+  }
+  return 'Không thể lưu file vào thư mục đã chọn. Hãy thử lại hoặc chọn thư mục khác.';
+}
+
+function directoryNameFromUri(uri: string): string | null {
+  try {
+    const decoded = decodeURIComponent(uri);
+    const marker = '/tree/';
+    const idx = decoded.indexOf(marker);
+    if (idx === -1) return null;
+    const docId = decoded.slice(idx + marker.length);
+    const last = docId.split('/').pop() ?? '';
+    const name = last.split(':').pop()?.trim() ?? '';
+    return name || null;
+  } catch {
+    return null;
+  }
+}
+
+async function trySaveToDirectory(
+  directoryUri: string,
+  format: 'json' | 'csv',
+  content: string,
+): Promise<SaveToDirectoryResult> {
+  const SAF = FileSystem.StorageAccessFramework;
+  const mimeType = format === 'json' ? 'application/json' : 'text/csv';
+  const extension = format === 'json' ? '.json' : '.csv';
+  const fullName = makeBackupFileName(format, new Date());
+  const baseName = fullName.slice(0, fullName.length - extension.length);
+
+  let fileUri: string | null = null;
+  let finalName = fullName;
+  let lastError: unknown = null;
+  const maxAttempts = 3;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const suffix = attempt === 0 ? '' : `_${attempt + 1}`;
+    const candidateBase = `${baseName}${suffix}`;
+    try {
+      fileUri = await SAF.createFileAsync(directoryUri, candidateBase, mimeType);
+      finalName = `${candidateBase}${extension}`;
+      break;
+    } catch (err) {
+      lastError = err;
+      if (!isDuplicateError(err)) {
+        return { ok: false, message: friendlySaveErrorMessage(err) };
+      }
+    }
+  }
+
+  if (!fileUri) {
+    return { ok: false, message: friendlySaveErrorMessage(lastError) };
+  }
+
+  try {
+    await FileSystem.writeAsStringAsync(fileUri, content, {
+      encoding: FileSystem.EncodingType.UTF8,
+    });
+  } catch (err) {
+    return { ok: false, message: friendlySaveErrorMessage(err) };
+  }
+
+  return { ok: true, fileName: finalName, directoryName: directoryNameFromUri(directoryUri) };
+}
 
 export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const {
@@ -90,6 +203,23 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     addChildToGroup,
     detachFromGroup,
     deleteSeries,
+    pendingOps,
+    pendingSummary,
+    pendingNetChanges,
+    pendingDeferredNetChanges,
+    pendingDeferredSummary,
+    pendingTouched,
+    hasDeferredOps,
+    sessionOpCount,
+    flushNow,
+    getSeriesList,
+    beginSession,
+    record,
+    undo,
+    undoAll,
+    commit,
+    discard,
+    clear,
     isCyclic,
   } = useMangaData();
 
@@ -101,6 +231,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
   const [restoreStatus, setRestoreStatus] = useState<string | null>(null);
   const [restoreLoading, setRestoreLoading] = useState(false);
+  const [hasSavedExportDir, setHasSavedExportDir] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -116,6 +247,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           SETTINGS_FILE,
         );
         setSizeMultiplier(appSettings?.sizeMultiplier ?? 5);
+
+        const storedExportDir = await AsyncStorage.getItem(EXPORT_DIR_URI_KEY).catch(() => null);
+        setHasSavedExportDir(!!storedExportDir);
       } catch (e) {
         console.log('Failed to load settings', e);
       }
@@ -176,22 +310,26 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     return rows.map((row) => row.map(escape).join(',')).join('\n');
   };
 
+  const buildExportContent = (format: 'json' | 'csv'): string => {
+    if (format === 'json') {
+      return JSON.stringify(
+        {
+          exportedAt: new Date().toISOString(),
+          seriesList,
+          history: changeHistory,
+          attributeGroups,
+        },
+        null,
+        2,
+      );
+    }
+    return createCsv();
+  };
+
   const shareExportFile = async (format: 'json' | 'csv') => {
     try {
       const filePath = `${FileSystem.cacheDirectory}mangamanager-export.${format}`;
-      const content =
-        format === 'json'
-          ? JSON.stringify(
-              {
-                exportedAt: new Date().toISOString(),
-                seriesList,
-                history: changeHistory,
-                attributeGroups,
-              },
-              null,
-              2,
-            )
-          : createCsv();
+      const content = buildExportContent(format);
       await FileSystem.writeAsStringAsync(filePath, content);
       if (!(await Sharing.isAvailableAsync())) {
         Alert.alert('Không thể chia sẻ', 'Thiết bị này không hỗ trợ chia sẻ file.');
@@ -209,6 +347,102 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const saveExportFileToDevice = async (format: 'json' | 'csv') => {
+    if (Platform.OS !== 'android') return;
+
+    let content: string;
+    try {
+      content = buildExportContent(format);
+    } catch (error) {
+      Alert.alert(
+        'Lỗi tạo file',
+        error instanceof Error ? error.message : 'Không thể tạo nội dung file.',
+      );
+      return;
+    }
+
+    if (format === 'json') {
+      try {
+        JSON.parse(content);
+      } catch {
+        Alert.alert('Lỗi dữ liệu', 'Nội dung JSON không hợp lệ nên chưa lưu file.');
+        return;
+      }
+    }
+
+    const SAF = FileSystem.StorageAccessFramework;
+
+    try {
+      const rememberedUri = await AsyncStorage.getItem(EXPORT_DIR_URI_KEY).catch(() => null);
+
+      if (rememberedUri) {
+        const result = await trySaveToDirectory(rememberedUri, format, content);
+        if (result.ok) {
+          Alert.alert(
+            'Đã lưu file',
+            `Đã lưu ${result.fileName}${result.directoryName ? ` vào thư mục ${result.directoryName}` : ''}.`,
+          );
+          return;
+        }
+        // Quyền có thể đã hết hạn: xóa URI đã nhớ rồi hỏi chọn lại ngay.
+        await AsyncStorage.removeItem(EXPORT_DIR_URI_KEY).catch(() => {});
+        setHasSavedExportDir(false);
+      }
+
+      const permission = await SAF.requestDirectoryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Chưa chọn thư mục, chưa lưu file');
+        return;
+      }
+
+      await AsyncStorage.setItem(EXPORT_DIR_URI_KEY, permission.directoryUri);
+      setHasSavedExportDir(true);
+
+      const result = await trySaveToDirectory(permission.directoryUri, format, content);
+      if (result.ok) {
+        Alert.alert(
+          'Đã lưu file',
+          `Đã lưu ${result.fileName}${result.directoryName ? ` vào thư mục ${result.directoryName}` : ''}.`,
+        );
+      } else {
+        Alert.alert('Không lưu được file', result.message);
+      }
+    } catch (error) {
+      Alert.alert(
+        'Không lưu được file',
+        error instanceof Error ? error.message : 'Đã có lỗi xảy ra khi lưu file.',
+      );
+    }
+  };
+
+  const changeExportDirectory = async () => {
+    if (Platform.OS !== 'android') return;
+    try {
+      await AsyncStorage.removeItem(EXPORT_DIR_URI_KEY).catch(() => {});
+      setHasSavedExportDir(false);
+
+      const permission = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Chưa chọn thư mục', 'Bạn chưa chọn thư mục lưu mới.');
+        return;
+      }
+
+      await AsyncStorage.setItem(EXPORT_DIR_URI_KEY, permission.directoryUri);
+      setHasSavedExportDir(true);
+
+      const dirName = directoryNameFromUri(permission.directoryUri);
+      Alert.alert(
+        'Đã đổi thư mục lưu',
+        dirName ? `Đã chọn thư mục "${dirName}".` : 'Đã chọn thư mục lưu mới.',
+      );
+    } catch (error) {
+      Alert.alert(
+        'Không đổi được thư mục',
+        error instanceof Error ? error.message : 'Đã có lỗi xảy ra khi đổi thư mục.',
+      );
+    }
+  };
+
   const backupToGoogleSheets = async (automatic = false) => {
     const endpoint = backupEndpoint.trim();
     if (!endpoint) {
@@ -217,6 +451,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       }
       return;
     }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45000);
     try {
       setBackupStatus('Đang sao lưu...');
       const response = await fetch(endpoint, {
@@ -236,14 +472,16 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
               }
             : null,
         }),
+        signal: controller.signal,
       });
-      if (!response.ok) {
-        if (response.status === 401 || response.status === 403) {
-          throw new Error(
-            'HTTP 401/403 - Google Apps Script yêu cầu đăng nhập. Hãy triển khai Web App với quyền "Anyone" (Bất kỳ ai).',
-          );
-        }
-        throw new Error(`HTTP ${response.status}`);
+      const text = await response.text();
+      const classification = classifySheetsResponse(response.status, text);
+      const result = interpretBackupResponse(classification, seriesList.length);
+      if (!result.ok) {
+        const detail = classification.snippet
+          ? `\nChi tiết: ${classification.snippet}`
+          : '';
+        throw new Error(result.message + detail);
       }
       const date = new Date().toISOString().slice(0, 10);
       setLastBackupDate(date);
@@ -254,13 +492,17 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         syncUserToGoogleSheets(user, endpoint);
       }
     } catch (error) {
+      const message = controller.signal.aborted
+        ? 'Hết thời gian chờ Google Sheets'
+        : error instanceof Error
+          ? error.message
+          : 'Không thể kết nối Google Sheets.';
       setBackupStatus('Sao lưu thất bại');
       if (!automatic) {
-        Alert.alert(
-          'Lỗi sao lưu',
-          error instanceof Error ? error.message : 'Không thể kết nối Google Sheets.',
-        );
+        Alert.alert('Lỗi sao lưu', message);
       }
+    } finally {
+      clearTimeout(timer);
     }
   };
 
@@ -280,10 +522,13 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     }
     setRestoreLoading(true);
     setRestoreStatus('Đang đọc dữ liệu đã sao lưu...');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45000);
     try {
       const response = await fetch(endpoint, {
         method: 'GET',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
       });
       if (!response.ok) {
         if (response.status === 401 || response.status === 403) {
@@ -294,51 +539,102 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         throw new Error(`HTTP ${response.status}`);
       }
       const text = await response.text();
-      // Nếu phản hồi là HTML (bắt đầu bằng <) thay vì JSON, nghĩa là Apps Script trả về trang đăng nhập
-      if (text.trim().startsWith('<')) {
+      const classification = classifySheetsResponse(response.status, text);
+      if (classification.kind !== 'ok-json') {
         throw new Error(
-          'Phản hồi không phải JSON (trang HTML). Google Apps Script chưa được triển khai đúng hoặc yêu cầu đăng nhập. Hãy triển khai Web App với quyền "Anyone" và dùng đúng URL /exec.',
+          'Google Sheets trả về phản hồi không phải JSON hợp lệ. Hãy triển khai Web App với quyền "Bất kỳ ai" (Anyone) và dùng URL kết thúc bằng /exec.',
         );
       }
-      const data = JSON.parse(text);
-      // Hỗ trợ nhiều định dạng trả về từ Google Apps Script
-      const payload = data?.data ?? data?.payload ?? data;
-      const restoredSeries: MangaSeries[] = payload?.seriesList ?? [];
-      const restoredHistory = payload?.history ?? [];
-      const restoredGroups: AttributeGroup[] = payload?.attributeGroups ?? [];
+      const payload = (classification.payload ?? {}) as Record<string, unknown>;
+      if (payload.ok === false) {
+        const err =
+          typeof payload.error === 'string' && payload.error.length > 0
+            ? payload.error
+            : 'Lỗi không xác định từ Google Sheets.';
+        throw new Error(`Google Sheets báo lỗi: ${err}`);
+      }
+      const data =
+        payload.data !== null && typeof payload.data === 'object' && !Array.isArray(payload.data)
+          ? (payload.data as Record<string, unknown>)
+          : null;
 
-      if (!Array.isArray(restoredSeries) || restoredSeries.length === 0) {
-        setRestoreStatus('Không tìm thấy bản ghi nào trong backup.');
+      // Lấy seriesList theo thứ tự payload.data.seriesList → payload.seriesList (giữ hai dạng như cũ).
+      const rawSeriesList = data?.seriesList ?? payload.seriesList;
+      if (!Array.isArray(rawSeriesList)) {
+        throw new Error('Phản hồi từ Google Sheets không chứa danh sách bộ truyện hợp lệ (thiếu seriesList).');
+      }
+
+      // Chặn bản sao lưu rỗng: không ghi gì, không hiện Alert xác nhận.
+      if (payload.empty === true || rawSeriesList.length === 0) {
+        setRestoreStatus('Chưa có bản sao lưu nào trên Google Sheets.');
+        Alert.alert('Khôi phục', 'Chưa có bản sao lưu nào trên Google Sheets, chưa khôi phục gì.');
         return;
+      }
+
+      // Chuẩn hóa từng mục bằng đúng đường nhập file đã vá (lọc mục hỏng, sinh id tự sinh).
+      const parsed = parseImportJson(JSON.stringify({ seriesList: rawSeriesList }));
+      const restoredSeries = parsed.list;
+
+      // history/attributeGroups sai kiểu thì bỏ qua phần đó (history → [], groups → giữ nguyên).
+      const rawHistory = data?.history ?? payload.history;
+      const rawGroups = data?.attributeGroups ?? payload.attributeGroups;
+      const restoredHistory = Array.isArray(rawHistory) ? (rawHistory as ChangeHistoryEntry[]) : [];
+      const restoredGroups = Array.isArray(rawGroups) ? (rawGroups as AttributeGroup[]) : [];
+
+      // Mọi tính toán xong TRƯỚC khi hiện Alert xác nhận.
+      const currentList = getSeriesList();
+      const restore = buildRestoreList(currentList, restoredSeries, parsed.generatedIds);
+
+      const N = restoredSeries.length;
+      const M = currentList.length;
+      const K = restore.removed;
+      const A = restore.added;
+      const U = restore.updated;
+      const S = parsed.skipped.length;
+
+      let message = `Bản sao lưu: ${N} bộ · Máy hiện có: ${M} bộ · Sẽ xóa ${K} bộ chỉ có trên máy · Thêm ${A} · Cập nhật ${U}`;
+      if (S > 0) {
+        message += `\nBỏ qua ${S} mục lỗi.`;
+      }
+      message += `\nẢnh bìa/ảnh thư viện trên máy được giữ lại.`;
+      if (N < M || K > 0) {
+        message += `\n\nKhôi phục sẽ XÓA các bộ chỉ có trên máy.\nNên bấm Lưu JSON vào máy trước.`;
       }
 
       Alert.alert(
         'Xác nhận khôi phục',
-        `Tìm thấy ${restoredSeries.length} bộ truyện trong backup. Bạn có muốn thay thế toàn bộ dữ liệu hiện tại không?`,
+        message,
         [
           { text: 'Hủy', style: 'cancel', onPress: () => setRestoreStatus('Đã hủy khôi phục.') },
           {
             text: 'Khôi phục',
             style: 'destructive',
             onPress: () => {
-              setSeriesList(normalizeSeriesList(restoredSeries));
-              setChangeHistory(Array.isArray(restoredHistory) ? restoredHistory : []);
-              if (Array.isArray(restoredGroups) && restoredGroups.length > 0) {
+              setSeriesList(restore.list);
+              clear();
+              setChangeHistory(restoredHistory);
+              if (restoredGroups.length > 0) {
                 setAttributeGroups(restoredGroups);
               }
-              addHistory('Restored from backup', `Khôi phục ${restoredSeries.length} bộ truyện từ Google Sheets`);
-              setRestoreStatus(`Đã khôi phục ${restoredSeries.length} bộ truyện từ backup.`);
+              addHistory(
+                'Restored from backup',
+                `Khôi phục ${N} bộ truyện từ Google Sheets (thêm ${A} bộ, xóa ${K} bộ)`,
+              );
+              setRestoreStatus(`Đã khôi phục ${N} bộ truyện từ backup.`);
             },
           },
         ],
       );
     } catch (error) {
+      const message = controller.signal.aborted
+        ? 'Hết thời gian chờ Google Sheets'
+        : error instanceof Error
+          ? error.message
+          : 'Không thể kết nối Google Sheets.';
       setRestoreStatus('Đọc backup thất bại');
-      Alert.alert(
-        'Lỗi đọc backup',
-        error instanceof Error ? error.message : 'Không thể kết nối Google Sheets.',
-      );
+      Alert.alert('Lỗi đọc backup', message);
     } finally {
+      clearTimeout(timer);
       setRestoreLoading(false);
     }
   };
@@ -369,6 +665,23 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     addChildToGroup,
     detachFromGroup,
     deleteSeries,
+    pendingOps,
+    pendingSummary,
+    pendingNetChanges,
+    pendingDeferredNetChanges,
+    pendingDeferredSummary,
+    pendingTouched,
+    hasDeferredOps,
+    sessionOpCount,
+    flushNow,
+    getSeriesList,
+    beginSession,
+    record,
+    undo,
+    undoAll,
+    commit,
+    discard,
+    clear,
     isCyclic,
     sizeMultiplier,
     handleSizeChange,
@@ -382,6 +695,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     backupToGoogleSheets,
     restoreFromGoogleSheets,
     shareExportFile,
+    saveExportFileToDevice,
+    changeExportDirectory,
+    hasSavedExportDir,
   };
 
   return (

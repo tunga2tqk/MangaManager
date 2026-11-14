@@ -7,7 +7,9 @@ import {
   computeMoveIntoGroup,
   getAncestors,
   getChildren,
+  getDeleteSummary,
   getDescendants,
+  getHighlightedSeriesIds,
   getEligibleChildren,
   getEligibleParents,
   getGroups,
@@ -17,6 +19,7 @@ import {
   isCyclic,
   normalizeSeriesList,
 } from '../utils/groupOps';
+import { toggleSpecialChapterStatus } from '../utils/chapterOps';
 
 let passed = 0;
 let failed = 0;
@@ -73,6 +76,29 @@ const pathOfNgan = getPath('ngan', tree).map((s) => s.id);
 assert(pathOfNgan.join(',') === 'doremon,nam-2020,ngan', 'getPath: doremon > nam-2020 > ngan');
 const pathOfRoot = getPath('doremon', tree).map((s) => s.id);
 assert(pathOfRoot.join(',') === 'doremon', 'getPath: root chỉ có chính nó');
+
+// getHighlightedSeriesIds (viền vàng: bộ bị chạm + tổ tiên; không lặp vô hạn với chu trình/cha thiếu)
+const highlightedFromNgan = getHighlightedSeriesIds(new Set(['ngan']), tree);
+assert(highlightedFromNgan.has('ngan'), 'getHighlightedSeriesIds: bộ bị chạm luôn sáng');
+assert(highlightedFromNgan.has('nam-2020'), 'getHighlightedSeriesIds: cha trực tiếp sáng');
+assert(highlightedFromNgan.has('doremon'), 'getHighlightedSeriesIds: tổ tiên gốc sáng');
+assert(!highlightedFromNgan.has('nam-2021'), 'getHighlightedSeriesIds: bộ anh em không sáng');
+assert(!highlightedFromNgan.has('doc-lap'), 'getHighlightedSeriesIds: bộ ngoài cây không sáng');
+
+const cycleA = makeSeries({ id: 'cycle-a', parentId: 'cycle-b' });
+const cycleB = makeSeries({ id: 'cycle-b', parentId: 'cycle-a' });
+const highlightedCycle = getHighlightedSeriesIds(new Set(['cycle-a']), [cycleA, cycleB]);
+assert(
+  highlightedCycle.has('cycle-a') && highlightedCycle.has('cycle-b'),
+  'getHighlightedSeriesIds: chu trình cycle-a<->cycle-b vẫn chạy hết',
+);
+
+const orphanSeries = makeSeries({ id: 'orphan-series', parentId: 'khong-ton-tai' });
+const highlightedOrphan = getHighlightedSeriesIds(new Set(['orphan-series']), [orphanSeries]);
+assert(
+  highlightedOrphan.size === 1 && highlightedOrphan.has('orphan-series'),
+  'getHighlightedSeriesIds: cha không tồn tại không lỗi',
+);
 
 // getGroups (bộ chứa thuần isGroup)
 assert(getGroups(tree).length === 1 && getGroups(tree)[0].id === 'doremon', 'getGroups: chỉ bộ chứa thuần isGroup');
@@ -196,6 +222,31 @@ assert(delLeaf.deletedChildrenCount === 0 && delLeaf.promotedChildrenCount === 0
 
 const delUnknown = computeDeleteSeries('nope', tree, { deleteChildren: true });
 assert(delUnknown.ok === false && delUnknown.code === 'not-found', 'delete: id không tồn tại => not-found');
+
+// getDeleteSummary: bộ lá
+const summaryLeaf = getDeleteSummary('ngan', tree);
+assert(summaryLeaf.found === true, 'getDeleteSummary: lá tồn tại');
+assert(summaryLeaf.name === 'ngan', 'getDeleteSummary: lá đúng tên');
+assert(summaryLeaf.directChildren === 0 && summaryLeaf.descendants === 0, 'getDeleteSummary: lá không có con');
+assert(summaryLeaf.newParentId === 'nam-2020' && summaryLeaf.newParentName === 'nam-2020', 'getDeleteSummary: lá có cha mới là nam-2020');
+
+// getDeleteSummary: bộ giữa cây
+const summaryMid = getDeleteSummary('nam-2020', tree);
+assert(summaryMid.found === true && summaryMid.name === 'nam-2020', 'getDeleteSummary: bộ giữa tồn tại');
+assert(summaryMid.directChildren === 2 && summaryMid.descendants === 2, 'getDeleteSummary: bộ giữa có 2 con trực tiếp và 2 con cháu');
+assert(summaryMid.newParentId === 'doremon' && summaryMid.newParentName === 'doremon', 'getDeleteSummary: cha mới của bộ giữa là doremon');
+
+// getDeleteSummary: bộ gốc có cháu sâu
+const summaryRoot = getDeleteSummary('doremon', tree);
+assert(summaryRoot.found === true && summaryRoot.name === 'doremon', 'getDeleteSummary: bộ gốc tồn tại');
+assert(summaryRoot.directChildren === 2 && summaryRoot.descendants === 4, 'getDeleteSummary: bộ gốc có 2 con trực tiếp và 4 con cháu');
+assert(summaryRoot.newParentId === null && summaryRoot.newParentName === null, 'getDeleteSummary: bộ gốc không có cha mới');
+
+// getDeleteSummary: id không tồn tại
+const summaryUnknown = getDeleteSummary('nope', tree);
+assert(summaryUnknown.found === false, 'getDeleteSummary: id không tồn tại => found false');
+assert(summaryUnknown.name === '' && summaryUnknown.directChildren === 0 && summaryUnknown.descendants === 0, 'getDeleteSummary: id không tồn tại trả về rỗng');
+assert(summaryUnknown.newParentId === null && summaryUnknown.newParentName === null, 'getDeleteSummary: id không tồn tại không có cha mới');
 
 // normalize: dữ liệu 2 cấp cũ phải không đổi (so sánh sâu)
 const oldTwoLevel = [
@@ -346,6 +397,44 @@ const appliedNoop = applyGroupDraft({
   removedChildIds: [],
 });
 assert(appliedNoop.ok === true && appliedNoop.seriesList === tree, 'applyGroupDraft: không thay đổi thì giữ nguyên list');
+
+// ---------- toggleSpecialChapterStatus ----------
+const spSeries = makeSeries({
+  id: 'sp-series',
+  chapters: [{ number: 1, status: 'owned' }],
+  specialChapters: [
+    { id: 'sp-a', name: 'Đặc biệt A', status: 'missing' },
+    { id: 'sp-b', name: 'Đặc biệt B', status: 'owned', count: 2 },
+  ],
+});
+
+const toggledA = toggleSpecialChapterStatus(spSeries, 'sp-a');
+assert(toggledA !== null, 'toggleSpecialChapterStatus: đổi được tập sp-a');
+const spA = toggledA?.specialChapters?.find((c) => c.id === 'sp-a');
+assert(spA?.status === 'owned', 'toggleSpecialChapterStatus: sp-a missing -> owned');
+assert(spA?.count === 1, 'toggleSpecialChapterStatus: sp-a có count = 1');
+assert(toggledA?.chapters[0].status === 'owned', 'toggleSpecialChapterStatus: không đổi tập thường');
+
+const toggledB = toggleSpecialChapterStatus(spSeries, 'sp-b');
+const spB = toggledB?.specialChapters?.find((c) => c.id === 'sp-b');
+assert(spB?.status === 'missing', 'toggleSpecialChapterStatus: sp-b owned -> missing');
+assert(spB?.count === undefined, 'toggleSpecialChapterStatus: sp-b bỏ count khi missing');
+
+const noopToggle = toggleSpecialChapterStatus(spSeries, 'sp-khong-ton-tai');
+assert(noopToggle === null, 'toggleSpecialChapterStatus: id không tồn tại => null (no-op)');
+
+const noSpecialSeries = makeSeries({ id: 'no-special', chapters: [] });
+assert(
+  toggleSpecialChapterStatus(noSpecialSeries, 'x') === null,
+  'toggleSpecialChapterStatus: bộ không có tập đặc biệt => null',
+);
+
+const toggledAgain = toggleSpecialChapterStatus(spSeries, 'sp-a');
+const spBOther = toggledAgain?.specialChapters?.find((c) => c.id === 'sp-b');
+assert(
+  spBOther?.status === 'owned' && spBOther?.count === 2,
+  'toggleSpecialChapterStatus: không đổi tập đặc biệt khác',
+);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

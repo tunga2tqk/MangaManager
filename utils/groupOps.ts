@@ -1,4 +1,5 @@
 import type { MangaSeries } from '@/types';
+import { normalizeSearch } from '@/utils/text';
 
 export type GroupErrorCode =
   | 'not-found'
@@ -43,6 +44,15 @@ export interface DeleteSeriesResult {
   deletedChildrenCount?: number;
   promotedChildrenCount?: number;
   seriesList: MangaSeries[];
+}
+
+export interface DeleteSummary {
+  found: boolean;
+  name: string;
+  directChildren: number;
+  descendants: number;
+  newParentId: string | null;
+  newParentName: string | null;
 }
 
 /** Danh sách các bộ chứa thuần (isGroup). */
@@ -95,6 +105,125 @@ export function getPath(seriesId: string, list: MangaSeries[]): MangaSeries[] {
   const self = list.find((s) => s.id === seriesId);
   if (self) path.push(self);
   return path;
+}
+
+/**
+ * Các id cần viền vàng khi hiển thị lưới: bộ bị thao tác chờ chạm tới cùng mọi
+ * tổ tiên của nó (để bộ gốc cũng sáng khi chỉ có hậu duệ bị chạm). Dùng quan hệ
+ * cha-con có sẵn; getAncestors đã chặn chu trình và cha không tồn tại nên không
+ * gây lặp vô hạn.
+ */
+export function getHighlightedSeriesIds(
+  touchedIds: ReadonlySet<string>,
+  list: MangaSeries[],
+): Set<string> {
+  const ids = new Set<string>();
+  for (const id of touchedIds) {
+    ids.add(id);
+    for (const ancestor of getAncestors(id, list)) {
+      ids.add(ancestor.id);
+    }
+  }
+  return ids;
+}
+
+export interface CompactPathOptions {
+  /** true: có bản thân ở cuối; false: chỉ tổ tiên. */
+  includeSelf?: boolean;
+  /** Độ dài tối đa, đếm ký tự theo Array.from (không tính `leading`). */
+  maxLength?: number;
+  /** Dấu phân cách giữa các đoạn. */
+  separator?: string;
+  /** Chuỗi nối vào đầu khi kết quả khác null (vd 'thuộc '). */
+  leading?: string;
+  /** false: không lược tiền tố (chỉ áp giới hạn độ dài). */
+  elide?: boolean;
+}
+
+const COMPACT_BOUNDARY = new Set([' ', '-', ':', ',', '(', '[', '/']);
+
+/** Tên cha (đã chuẩn hóa) có phải tiền tố hợp lệ của tên con kế tiếp không. */
+function isCompactPrefix(parentNormalized: string, childNormalized: string): boolean {
+  if (!parentNormalized) return false;
+  if (!childNormalized.startsWith(parentNormalized)) return false;
+  if (childNormalized.length === parentNormalized.length) return true; // trùng hoàn toàn
+  const next = childNormalized[parentNormalized.length];
+  return COMPACT_BOUNDARY.has(next);
+}
+
+/**
+ * Bản rút gọn đường dẫn (chỉ để HIỂN THỊ): lược các đoạn tổ tiên trùng tiền tố
+ * và giới hạn độ dài. Thuần: không đọc file, không sửa `list`.
+ */
+export function getCompactPath(
+  seriesId: string,
+  list: MangaSeries[],
+  opts?: CompactPathOptions,
+): string | null {
+  const includeSelf = opts?.includeSelf ?? false;
+  const maxLength = opts?.maxLength ?? 32;
+  const separator = opts?.separator ?? ' › ';
+  const leading = opts?.leading ?? '';
+  const elide = opts?.elide !== false;
+
+  const path = getPath(seriesId, list);
+  const display = includeSelf ? path : path.slice(0, -1);
+
+  // Bỏ đoạn tên rỗng sau trim.
+  const names = display.map((s) => s.name.trim()).filter((name) => name.length > 0);
+  if (names.length === 0) return null;
+
+  let segments = names.slice();
+
+  // Lược tiền tố: bỏ đoạn cha khi tên cha (chuẩn hóa) là tiền tố của đoạn con kế tiếp.
+  if (elide) {
+    const kept: string[] = [];
+    for (const name of segments) {
+      const childNorm = normalizeSearch(name);
+      while (kept.length > 0 && isCompactPrefix(normalizeSearch(kept[kept.length - 1]), childNorm)) {
+        kept.pop();
+      }
+      kept.push(name);
+    }
+    segments = kept;
+  }
+
+  // Độ dài giới hạn được đếm theo ký tự của các tên (Array.from), không tính
+  // separator và leading. Ký tự "…" khi đã lược đoạn được tính là 1 ký tự.
+  const nameLength = (items: string[]): number =>
+    items.reduce((sum, name) => sum + Array.from(name).length, 0);
+
+  let result: string;
+  const joined = segments.join(separator);
+
+  if (nameLength(segments) <= maxLength) {
+    result = joined;
+  } else {
+    // Bỏ dần từ bên trái, luôn giữ đoạn cuối.
+    let candidate: string | null = null;
+    while (segments.length > 1) {
+      segments = segments.slice(1);
+      if (segments.length === 1) break;
+      candidate = `…${separator}${segments.join(separator)}`;
+      if (nameLength(segments) + 1 <= maxLength) {
+        break;
+      }
+    }
+
+    if (candidate !== null && segments.length > 1) {
+      result = candidate;
+    } else {
+      const only = segments[0];
+      if (Array.from(only).length > maxLength) {
+        const keep = Math.max(0, maxLength - 1);
+        result = Array.from(only).slice(0, keep).join('') + '…';
+      } else {
+        result = only;
+      }
+    }
+  }
+
+  return leading ? leading + result : result;
 }
 
 /** Kiểm tra việc đặt seriesId làm con của newParentId có tạo vòng lặp không. */
@@ -264,6 +393,29 @@ export function computeDeleteSeries(
     deletedChildrenCount: 0,
     promotedChildrenCount: children.length,
     seriesList,
+  };
+}
+
+/**
+ * Tóm tắt thông tin cần thiết để hiển thị xác nhận trước khi xóa một bộ:
+ * có tồn tại không, tên, số con trực tiếp, tổng con cháu và cha mới (nếu giữ con).
+ */
+export function getDeleteSummary(id: string, list: MangaSeries[]): DeleteSummary {
+  const series = list.find((s) => s.id === id);
+  if (!series) {
+    return { found: false, name: '', directChildren: 0, descendants: 0, newParentId: null, newParentName: null };
+  }
+  const children = getChildren(id, list);
+  const descendants = getDescendants(id, list);
+  const newParentId = series.parentId ?? null;
+  const newParentName = newParentId ? (list.find((s) => s.id === newParentId)?.name ?? null) : null;
+  return {
+    found: true,
+    name: series.name,
+    directChildren: children.length,
+    descendants: descendants.length,
+    newParentId,
+    newParentName,
   };
 }
 

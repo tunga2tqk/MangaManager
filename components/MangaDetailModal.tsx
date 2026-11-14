@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { PENDING_GOLD } from '@/styles/homeStyles';
 import type { Chapter, MangaSeries } from '@/types';
 
 const GRID_PADDING = 16;
@@ -12,7 +13,7 @@ export const STATUS_COLORS = {
   missing: '#64748b',
 };
 
-export type ChapterFilter = 'all' | 'owned' | 'missing';
+export type ChapterFilter = 'all' | 'owned' | 'missing' | 'trial';
 
 interface MangaDetailModalProps {
   series: MangaSeries;
@@ -33,6 +34,8 @@ interface MangaDetailModalProps {
   onAddSpecial: () => void;
   onChapterPress: (number: number) => void;
   onSpecialPress: (id: string) => void;
+  highlightedChapterNumbers?: ReadonlySet<number> | number[];
+  highlightedSpecialIds?: ReadonlySet<string> | string[];
 }
 
 export function ChapterCell({
@@ -41,12 +44,14 @@ export function ChapterCell({
   onLongPress,
   size,
   fontSize,
+  highlighted = false,
 }: {
   chapter: Chapter;
   onPress?: () => void;
   onLongPress?: () => void;
   size?: number;
   fontSize?: number;
+  highlighted?: boolean;
 }) {
   const isOwned = chapter.status === 'owned';
   const count = chapter.count || 1;
@@ -78,6 +83,7 @@ export function ChapterCell({
         },
         size ? { width: size, height: size } : null,
         isOwned ? styles.chapterCellOwned : styles.chapterCellMissing,
+        highlighted && styles.chapterCellPending,
       ]}
       onPress={onPress}
       onLongPress={onLongPress}
@@ -130,8 +136,37 @@ export default function MangaDetailModal({
   onAddSpecial,
   onChapterPress,
   onSpecialPress,
+  highlightedChapterNumbers = [],
+  highlightedSpecialIds = [],
 }: MangaDetailModalProps) {
   const isGroup = series.isGroup === true;
+  const highlightedChapterNumberSet: ReadonlySet<number> = Array.isArray(highlightedChapterNumbers)
+    ? new Set(highlightedChapterNumbers)
+    : highlightedChapterNumbers;
+  const highlightedSpecialIdSet: ReadonlySet<string> = Array.isArray(highlightedSpecialIds)
+    ? new Set(highlightedSpecialIds)
+    : highlightedSpecialIds;
+
+  const hasTouched = highlightedChapterNumberSet.size + highlightedSpecialIdSet.size > 0;
+  const effectiveFilter: ChapterFilter = chapterFilter === 'trial' && !hasTouched ? 'all' : chapterFilter;
+  const isTrial = effectiveFilter === 'trial';
+
+  const specialChapters = series.specialChapters || [];
+  const visibleChapters = isTrial
+    ? filteredChapters.filter((chapter) => highlightedChapterNumberSet.has(chapter.number))
+    : filteredChapters;
+  const visibleSpecialChapters = isTrial
+    ? specialChapters.filter((chapter) => highlightedSpecialIdSet.has(chapter.id))
+    : specialChapters;
+
+  const filterOptions: { key: ChapterFilter; label: string }[] = [
+    { key: 'all', label: 'Tất cả' },
+    { key: 'owned', label: 'Đã có' },
+    { key: 'missing', label: 'Chưa có' },
+  ];
+  if (hasTouched) {
+    filterOptions.push({ key: 'trial', label: 'Danh sách thử' });
+  }
 
   return (
     <>
@@ -156,20 +191,24 @@ export default function MangaDetailModal({
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, justifyContent: 'flex-end' }}>
               {!isGroup && (
                 <View style={styles.chapterFilterBar}>
-                  {([
-                    { key: 'all', label: 'Tất cả' },
-                    { key: 'owned', label: 'Đã có' },
-                    { key: 'missing', label: 'Chưa có' },
-                  ] as { key: ChapterFilter; label: string }[]).map(({ key, label }) => (
+                  {filterOptions.map(({ key, label }) => (
                     <Pressable
                       key={key}
                       style={[
                         styles.chapterFilterBtn,
-                        chapterFilter === key && styles.chapterFilterBtnActive,
+                        effectiveFilter === key && styles.chapterFilterBtnActive,
+                        key === 'trial' && effectiveFilter === key && styles.chapterFilterBtnTrialActive,
                       ]}
                       onPress={() => onFilterChange(key)}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                        <Text style={[styles.chapterFilterBtnText, chapterFilter === key && styles.chapterFilterBtnTextActive]}>{label}</Text>
+                        <Text
+                          style={[
+                            styles.chapterFilterBtnText,
+                            effectiveFilter === key && styles.chapterFilterBtnTextActive,
+                            key === 'trial' && effectiveFilter === key && styles.chapterFilterBtnTextTrialActive,
+                          ]}>
+                          {label}
+                        </Text>
                       </View>
                     </Pressable>
                   ))}
@@ -235,52 +274,63 @@ export default function MangaDetailModal({
         keyboardShouldPersistTaps="handled"
       >
         {series.chapters.length > 0 && (
-          filteredChapters.length === 0 ? (
+          visibleChapters.length === 0 ? (
             <View style={styles.emptyState}>
               <Ionicons name="filter-outline" size={48} color="#cbd5e1" />
-              <Text style={styles.emptySubtitle}>Không có tập nào phù hợp bộ lọc</Text>
+              <Text style={styles.emptySubtitle}>
+                {isTrial ? 'Không có tập thường nào đang chờ chốt' : 'Không có tập nào phù hợp bộ lọc'}
+              </Text>
             </View>
           ) : (
             <View style={styles.seriesGrid}>
-              {filteredChapters.map((item) => (
+              {visibleChapters.map((item) => (
                 <ChapterCell
                   key={item.number}
                   chapter={item}
                   fontSize={chapterFontSize}
                   onPress={() => onChapterPress(item.number)}
                   onLongPress={() => onChapterPress(item.number)}
+                  highlighted={highlightedChapterNumberSet.has(item.number)}
                 />
               ))}
             </View>
           )
         )}
 
-        {(series.specialChapters || []).length > 0 && (
+        {specialChapters.length > 0 && (
           <View style={[styles.specialSection, series.chapters.length > 0 && { marginTop: 16 }]}>
             <View style={styles.specialList}>
-              {(series.specialChapters || []).map((chapter) => {
-                const spCount = chapter.count || 1;
-                const spHasDuplicate = chapter.status === 'owned' && spCount > 1;
-                return (
-                  <Pressable
-                    key={chapter.id}
-                    style={[styles.specialChapter, chapter.status === 'owned' && styles.specialChapterOwned]}
-                    onPress={() => onSpecialPress(chapter.id)}
-                    onLongPress={() => onSpecialPress(chapter.id)}>
-                    <Ionicons
-                      name={chapter.status === 'owned' ? 'checkmark-circle' : 'ellipse-outline'}
-                      size={20}
-                      color={chapter.status === 'owned' ? STATUS_COLORS.owned : STATUS_COLORS.missing}
-                    />
-                    <Text style={styles.specialChapterName}>{chapter.name}</Text>
-                    {spHasDuplicate && (
-                      <View style={styles.duplicateBadge}>
-                        <Text style={styles.duplicateBadgeText}>{spCount}</Text>
-                      </View>
-                    )}
-                  </Pressable>
-                );
-              })}
+              {visibleSpecialChapters.length === 0 ? (
+                <Text style={styles.specialEmptyHint}>Không có tập đặc biệt nào đang chờ chốt</Text>
+              ) : (
+                visibleSpecialChapters.map((chapter) => {
+                  const spCount = chapter.count || 1;
+                  const spHasDuplicate = chapter.status === 'owned' && spCount > 1;
+                  return (
+                    <Pressable
+                      key={chapter.id}
+                      style={[
+                        styles.specialChapter,
+                        chapter.status === 'owned' && styles.specialChapterOwned,
+                        highlightedSpecialIdSet.has(chapter.id) && styles.specialChapterPending,
+                      ]}
+                      onPress={() => onSpecialPress(chapter.id)}
+                      onLongPress={() => onSpecialPress(chapter.id)}>
+                      <Ionicons
+                        name={chapter.status === 'owned' ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={20}
+                        color={chapter.status === 'owned' ? STATUS_COLORS.owned : STATUS_COLORS.missing}
+                      />
+                      <Text style={styles.specialChapterName}>{chapter.name}</Text>
+                      {spHasDuplicate && (
+                        <View style={styles.duplicateBadge}>
+                          <Text style={styles.duplicateBadgeText}>{spCount}</Text>
+                        </View>
+                      )}
+                    </Pressable>
+                  );
+                })
+              )}
             </View>
           </View>
         )}
@@ -402,6 +452,13 @@ const styles = StyleSheet.create({
   chapterFilterBtnTextActive: {
     color: '#6366f1',
   },
+  chapterFilterBtnTrialActive: {
+    borderWidth: 1,
+    borderColor: PENDING_GOLD,
+  },
+  chapterFilterBtnTextTrialActive: {
+    color: PENDING_GOLD,
+  },
   legendRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -464,11 +521,21 @@ const styles = StyleSheet.create({
     backgroundColor: '#f0fdf4',
     borderColor: '#bbf7d0',
   },
+  specialChapterPending: {
+    borderColor: PENDING_GOLD,
+  },
   specialChapterName: {
     flex: 1,
     fontSize: 14,
     color: '#1e293b',
     fontWeight: '600',
+  },
+  specialEmptyHint: {
+    fontSize: 13,
+    color: '#94a3b8',
+    fontStyle: 'italic',
+    paddingVertical: 24,
+    textAlign: 'center',
   },
   chapterCell: {
     borderRadius: 8,
@@ -483,6 +550,9 @@ const styles = StyleSheet.create({
   chapterCellMissing: {
     backgroundColor: '#f1f5f9',
     borderColor: '#e2e8f0',
+  },
+  chapterCellPending: {
+    borderColor: PENDING_GOLD,
   },
   chapterNumber: {
     fontSize: 14,

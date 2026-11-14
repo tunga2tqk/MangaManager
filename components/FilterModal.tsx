@@ -202,6 +202,7 @@ export default function FilterModal({
                     style={[
                       styles.filterGroupButton,
                       hasSelected ? styles.filterGroupButtonSelected : styles.filterGroupButtonDefault,
+                      { flexDirection: 'row', gap: 6 },
                     ]}
                     onPress={() => setExpandedGroupIds((prev) => [...prev, group.id])}>
                     <Text
@@ -211,8 +212,13 @@ export default function FilterModal({
                           ? styles.filterGroupButtonTextSelected
                           : styles.filterGroupButtonTextDefault,
                       ]}>
-                      {group.name} +
+                      {group.name}
                     </Text>
+                    <Ionicons
+                      name="chevron-down-outline"
+                      size={16}
+                      color={hasSelected ? '#15803d' : '#1d4ed8'}
+                    />
                   </Pressable>
                 );
               } else {
@@ -446,7 +452,10 @@ export default function FilterModal({
                     if (displayedMissing.length === 0) return;
 
                     rows.push(
-                      <View key={series.id} style={styles.filterCard}>
+                      <Pressable
+                        key={series.id}
+                        style={({ pressed }) => [styles.filterCard, pressed && { opacity: 0.85 }]}
+                        onPress={() => onSelectSeries(series.id)}>
                         <Pressable style={styles.filterCardTitleContainer} onPress={() => onSelectSeries(series.id)}>
                           <Text style={[styles.filterCardTitle, { fontSize: baseFontSize }]} numberOfLines={1}>{series.name}</Text>
                         </Pressable>
@@ -461,7 +470,7 @@ export default function FilterModal({
                             />
                           ))}
                         </View>
-                      </View>
+                      </Pressable>
                     );
                   });
                   if (rows.length === 0) return <Text style={styles.emptySubtitle}>Không có bộ truyện thiếu theo bộ lọc</Text>;
@@ -481,7 +490,10 @@ export default function FilterModal({
                       : series.chapters;
                     if (chaptersToShow.length === 0) return;
                     rows.push(
-                      <View key={series.id} style={styles.filterCard}>
+                      <Pressable
+                        key={series.id}
+                        style={({ pressed }) => [styles.filterCard, pressed && { opacity: 0.85 }]}
+                        onPress={() => onSelectSeries(series.id)}>
                         <Pressable style={styles.filterCardTitleContainer} onPress={() => onSelectSeries(series.id)}>
                           <Text style={[styles.filterCardTitle, { fontSize: baseFontSize }]} numberOfLines={1}>{series.name}</Text>
                         </Pressable>
@@ -496,7 +508,7 @@ export default function FilterModal({
                             />
                           ))}
                         </View>
-                      </View>
+                      </Pressable>
                     );
                   });
                   if (rows.length === 0) return <Text style={styles.emptySubtitle}>Không có chương theo bộ lọc</Text>;

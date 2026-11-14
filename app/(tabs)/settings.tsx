@@ -1,11 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
-import * as FileSystem from 'expo-file-system/legacy';
 import { useEffect, useState } from 'react';
 import {
   Alert,
   Image,
-  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -13,7 +11,6 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableWithoutFeedback,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -24,7 +21,10 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useAppData } from '@/contexts/AppDataContext';
 import { INITIAL_SERIES } from '@/constants/seedData';
 import { normalizeSeriesList } from '@/utils/groupOps';
+import { readPickedFileText } from '@/utils/readPickedFileText';
+import { mergeImportedSeries, parseImportJson, type SkippedImportItem } from '@/utils/importOps';
 import type { AttributeGroup, MangaSeries, Chapter, SpecialChapter } from '@/types';
+import { classifySheetsResponse, interpretPingResponse } from '@/utils/sheetsResponse';
 
 // Helper to parse a CSV line, handling quotes and commas properly
 function parseCsvLine(line: string): string[] {
@@ -51,89 +51,7 @@ function parseCsvLine(line: string): string[] {
   return result;
 }
 
-// Map any raw imported item (JSON object) to standard MangaSeries structure
-function mapToMangaSeries(item: any, idx: number): MangaSeries {
-  const name = item.name || item.title || item.seriesName || `Bộ truyện #${idx + 1}`;
-  const totalChapters = parseInt(item.totalChapters, 10) || item.chapters?.length || 0;
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-  const baseId = item.id || `import-${Date.now()}-${Math.random().toString(36).substring(2, 6)}-${slug}`;
-  
-  let chapters: Chapter[] = [];
-  if (Array.isArray(item.chapters) && item.chapters.length > 0) {
-    chapters = item.chapters.map((c: any, cIdx: number) => ({
-      number: parseInt(c.number, 10) || (cIdx + 1),
-      status: c.status === 'owned' || c.status === 'Đã có' ? 'owned' : 'missing',
-      tags: Array.isArray(c.tags) ? c.tags : undefined,
-      count: c.count !== undefined ? parseInt(c.count, 10) : undefined
-    }));
-  } else {
-    // Reconstruct chapters from ownedChapters or missingChapters
-    let ownedSet = new Set<number>();
-    if (typeof item.ownedChapters === 'string') {
-      item.ownedChapters.split(',').forEach((numStr: string) => {
-        const num = parseInt(numStr.trim(), 10);
-        if (!isNaN(num)) ownedSet.add(num);
-      });
-    } else if (Array.isArray(item.ownedChapters)) {
-      item.ownedChapters.forEach((num: any) => {
-        const n = parseInt(num, 10);
-        if (!isNaN(n)) ownedSet.add(n);
-      });
-    }
-
-    let missingSet = new Set<number>();
-    if (typeof item.missingChapters === 'string') {
-      item.missingChapters.split(',').forEach((numStr: string) => {
-        const num = parseInt(numStr.trim(), 10);
-        if (!isNaN(num)) missingSet.add(num);
-      });
-    } else if (Array.isArray(item.missingChapters)) {
-      item.missingChapters.forEach((num: any) => {
-        const n = parseInt(num, 10);
-        if (!isNaN(n)) missingSet.add(n);
-      });
-    }
-
-    chapters = Array.from({ length: totalChapters }, (_, i) => {
-      const num = i + 1;
-      let status: 'owned' | 'missing' = 'missing';
-      if (ownedSet.size > 0) {
-        status = ownedSet.has(num) ? 'owned' : 'missing';
-      } else if (missingSet.size > 0) {
-        status = missingSet.has(num) ? 'missing' : 'owned';
-      } else {
-        status = 'owned';
-      }
-      return {
-        number: num,
-        status
-      };
-    });
-  }
-
-  const specialChapters: SpecialChapter[] = Array.isArray(item.specialChapters)
-    ? item.specialChapters.map((sc: any, scIdx: number) => ({
-        id: sc.id || `${baseId}-special-${scIdx + 1}`,
-        name: sc.name || `Tập đặc biệt ${scIdx + 1}`,
-        status: sc.status === 'owned' || sc.status === 'Đã có' ? 'owned' : 'missing',
-        tags: Array.isArray(sc.tags) ? sc.tags : undefined,
-        count: sc.count !== undefined ? parseInt(sc.count, 10) : undefined
-      }))
-    : [];
-
-  return {
-    id: baseId,
-    name,
-    totalChapters,
-    chapters,
-    specialChapters: specialChapters.length > 0 ? specialChapters : undefined,
-    tags: Array.isArray(item.tags) ? item.tags : [],
-    coverImageUri: item.coverImageUri,
-    galleryImageUris: Array.isArray(item.galleryImageUris) ? item.galleryImageUris : undefined,
-    parentId: typeof item.parentId === 'string' ? item.parentId : null,
-    isGroup: item.isGroup === true,
-  };
-}
+// (mapToMangaSeries đã dời sang utils/importOps.ts — hành vi giữ nguyên)
 
 export default function SettingsScreen() {
   const {
@@ -150,10 +68,12 @@ export default function SettingsScreen() {
   } = useAuth();
 
   const {
-    seriesList,
     setSeriesList,
     setChangeHistory,
     addHistory,
+    record,
+    getSeriesList,
+    clear,
     attributeGroups,
     setAttributeGroups,
     sizeMultiplier,
@@ -168,6 +88,9 @@ export default function SettingsScreen() {
     backupToGoogleSheets,
     restoreFromGoogleSheets,
     shareExportFile,
+    saveExportFileToDevice,
+    changeExportDirectory,
+    hasSavedExportDir,
     resetToSeed,
   } = useAppData();
 
@@ -176,12 +99,55 @@ export default function SettingsScreen() {
   const [newGroupName, setNewGroupName] = useState('');
   const [newTagInputs, setNewTagInputs] = useState<{ [groupId: string]: string }>({});
 
+  const checkSheetsConnection = async () => {
+    const endpoint = backupEndpoint.trim();
+    if (!endpoint) {
+      Alert.alert('Thiếu URL', 'Vui lòng nhập URL Google Apps Script trước khi kiểm tra kết nối.');
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45000);
+    try {
+      const sep = endpoint.includes('?') ? '&' : '?';
+      const response = await fetch(`${endpoint}${sep}action=ping`, {
+        method: 'GET',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+      });
+      const text = await response.text();
+      const result = interpretPingResponse(classifySheetsResponse(response.status, text));
+      if (result.ok) {
+        let message = 'Kết nối Google Sheets thành công.';
+        if (result.lastBackupAt) {
+          message += `\nBản sao lưu gần nhất: ${result.lastBackupAt}`;
+          if (typeof result.lastBackupSeries === 'number') {
+            message += ` (${result.lastBackupSeries} bộ)`;
+          }
+        }
+        Alert.alert('Kiểm tra kết nối', message);
+      } else {
+        Alert.alert('Kiểm tra kết nối', result.message);
+      }
+    } catch (error) {
+      const message = controller.signal.aborted
+        ? 'Hết thời gian chờ Google Sheets'
+        : error instanceof Error
+          ? error.message
+          : 'Không thể kết nối Google Sheets.';
+      Alert.alert('Kiểm tra kết nối', message);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
 
   const promptImportAction = (
     importedList: MangaSeries[],
     importedGroups: AttributeGroup[],
     importedHistory: any[],
-    formatName: string
+    formatName: string,
+    skipped: SkippedImportItem[] = [],
+    generatedIds?: Set<string>,
   ) => {
     Alert.alert(
       'Chọn phương thức nhập',
@@ -190,25 +156,46 @@ export default function SettingsScreen() {
         {
           text: 'Trộn dữ liệu (Khuyên dùng)',
           onPress: () => {
-            setSeriesList(prev => {
-              const merged = [...prev];
-              importedList.forEach(imported => {
-                const existingIndex = merged.findIndex(s => s.name.toLowerCase() === imported.name.toLowerCase());
-                if (existingIndex !== -1) {
-                  const existing = merged[existingIndex];
-                  merged[existingIndex] = {
-                    ...imported,
-                    coverImageUri: imported.coverImageUri || existing.coverImageUri,
-                    galleryImageUris: imported.galleryImageUris || existing.galleryImageUris,
-                  };
-                } else {
-                  merged.push(imported);
-                }
-              });
-              return normalizeSeriesList(merged);
+            const base = getSeriesList();
+            const beforeLen = base.length;
+            const mergedResult = mergeImportedSeries(base, importedList, generatedIds);
+            if (__DEV__) {
+              console.log('[TEMP-IMPORT-LOG] Trộn: getSeriesList().length trước =', beforeLen);
+              console.log('[TEMP-IMPORT-LOG] Trộn: merged.length =', mergedResult.list.length);
+              console.log(
+                '[TEMP-IMPORT-LOG] Trộn: added =',
+                mergedResult.added,
+                '| updated =',
+                mergedResult.updated,
+              );
+            }
+            const saved = record('Trộn dữ liệu', mergedResult.list, {
+              history: true,
+              historyAction: 'Imported from file',
+              detail: `Trộn ${importedList.length} bộ truyện từ file ${formatName}`,
             });
-            addHistory('Imported from file', `Trộn ${importedList.length} bộ truyện từ file ${formatName}`);
-            Alert.alert('Thành công', `Đã nhập thành công ${importedList.length} bộ truyện từ file!`);
+            if (__DEV__) {
+              console.log('[TEMP-IMPORT-LOG] Trộn: record trả về =', saved);
+              console.log('[TEMP-IMPORT-LOG] Trộn: getSeriesList().length sau =', getSeriesList().length);
+            }
+
+            if (!saved) {
+              Alert.alert(
+                'Không có gì mới',
+                'Không có gì mới để trộn: tất cả bộ trong file đã có sẵn và giống hệt.',
+              );
+              return;
+            }
+
+            let message = `Đã nhập thành công: thêm mới ${mergedResult.added} bộ, cập nhật ${mergedResult.updated} bộ, không đổi ${mergedResult.unchanged} bộ.`;
+            if (skipped.length > 0) {
+              const shown = skipped
+                .slice(0, 5)
+                .map((s) => `• ${s.name} — ${s.reason}`)
+                .join('\n');
+              message += `\nBỏ qua ${skipped.length} bộ không hợp lệ:\n${shown}${skipped.length > 5 ? '\n…' : ''}`;
+            }
+            Alert.alert('Thành công', message);
           }
         },
         {
@@ -225,6 +212,7 @@ export default function SettingsScreen() {
                   style: 'destructive',
                   onPress: () => {
                     setSeriesList(normalizeSeriesList(importedList));
+                    clear();
                     if (importedGroups && importedGroups.length > 0) {
                       setAttributeGroups(importedGroups);
                     }
@@ -234,7 +222,10 @@ export default function SettingsScreen() {
                       setChangeHistory([]);
                     }
                     addHistory('Restored from file', `Ghi đè khôi phục ${importedList.length} bộ truyện từ file ${formatName}`);
-                    Alert.alert('Thành công', `Đã nhập thành công ${importedList.length} bộ truyện từ file!`);
+                    const skippedNote = skipped.length > 0
+                      ? ` (bỏ qua ${skipped.length} mục không hợp lệ)`
+                      : '';
+                    Alert.alert('Thành công', `Đã nhập thành công ${importedList.length} bộ truyện từ file${skippedNote}!`);
                   }
                 }
               ]
@@ -247,46 +238,16 @@ export default function SettingsScreen() {
   };
 
   const processJsonImport = async (content: string) => {
-    let parsed: any;
-    try {
-      parsed = JSON.parse(content);
-    } catch (e) {
-      throw new Error('File JSON không hợp lệ (lỗi cú pháp JSON).');
+    const parsedResult = parseImportJson(content);
+    const rawCount = parsedResult.list.length + parsedResult.skipped.length;
+    if (__DEV__) {
+      console.log('[TEMP-IMPORT-LOG] processJsonImport: số mục trong file =', rawCount);
+      console.log('[TEMP-IMPORT-LOG] processJsonImport: số mục sau parse =', parsedResult.list.length);
+      parsedResult.skipped.forEach((s) =>
+        console.log('[TEMP-IMPORT-LOG] processJsonImport: bỏ qua #', s.index, s.name, '—', s.reason),
+      );
     }
-
-    let rawList: any[] = [];
-    let importedGroups: AttributeGroup[] = [];
-    let importedHistory: any[] = [];
-
-    if (Array.isArray(parsed)) {
-      rawList = parsed;
-    } else if (parsed && typeof parsed === 'object') {
-      if (Array.isArray(parsed.seriesList)) {
-        rawList = parsed.seriesList;
-      } else if (parsed.name || parsed.title) {
-        rawList = [parsed];
-      } else {
-        const firstArrayKey = Object.keys(parsed).find(key => Array.isArray(parsed[key]));
-        if (firstArrayKey) {
-          rawList = parsed[firstArrayKey];
-        }
-      }
-
-      if (Array.isArray(parsed.attributeGroups)) {
-        importedGroups = parsed.attributeGroups;
-      }
-      if (Array.isArray(parsed.history)) {
-        importedHistory = parsed.history;
-      }
-    }
-
-    const validItems = rawList.filter(item => item && (item.name || item.title));
-    if (validItems.length === 0) {
-      throw new Error('Dữ liệu JSON không chứa bộ truyện hợp lệ (thiếu trường name hoặc title).');
-    }
-
-    const mappedSeriesList: MangaSeries[] = validItems.map((item, idx) => mapToMangaSeries(item, idx));
-    promptImportAction(mappedSeriesList, importedGroups, importedHistory, 'JSON');
+    promptImportAction(parsedResult.list, parsedResult.groups, parsedResult.history, 'JSON', parsedResult.skipped, parsedResult.generatedIds);
   };
 
   const processCsvImport = async (content: string) => {
@@ -412,7 +373,7 @@ export default function SettingsScreen() {
       });
     });
 
-    promptImportAction(mappedSeriesList, [], [], 'CSV');
+    promptImportAction(mappedSeriesList, [], [], 'CSV', [], new Set(mappedSeriesList.map((s) => s.id)));
   };
 
   const handleImportFile = async () => {
@@ -427,10 +388,9 @@ export default function SettingsScreen() {
       }
 
       const file = result.assets[0];
-      const fileUri = file.uri;
       const fileName = file.name.toLowerCase();
 
-      const fileContent = await FileSystem.readAsStringAsync(fileUri);
+      const fileContent = await readPickedFileText(file);
 
       if (fileName.endsWith('.json')) {
         await processJsonImport(fileContent);
@@ -551,8 +511,7 @@ export default function SettingsScreen() {
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1 }}>
-        <TouchableWithoutFeedback style={{ flex: 1 }} onPress={Keyboard.dismiss}>
-          <ScrollView
+        <ScrollView
             style={styles.scroll}
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
@@ -783,6 +742,11 @@ export default function SettingsScreen() {
                 <Text style={styles.primaryBtnText}>Sao lưu ngay</Text>
               </Pressable>
 
+              <Pressable style={styles.outlineBtn} onPress={checkSheetsConnection}>
+                <Ionicons name="wifi-outline" size={18} color="#4338ca" />
+                <Text style={styles.outlineBtnText}>Kiểm tra kết nối Sheets</Text>
+              </Pressable>
+
               <Text style={[styles.label, { marginTop: 16 }]}>Đọc dữ liệu đã sao lưu</Text>
               <Text style={styles.hint}>
                 Tải dữ liệu đã sao lưu trước đó từ Google Sheets về thiết bị. Dữ liệu hiện tại sẽ được thay thế.
@@ -816,6 +780,29 @@ export default function SettingsScreen() {
                   <Text style={styles.exportButtonText}>Chia sẻ CSV</Text>
                 </Pressable>
               </View>
+              {Platform.OS === 'android' && (
+                <>
+                  <View style={[styles.exportRow, { marginTop: 10 }]}>
+                    <Pressable style={styles.exportButton} onPress={() => saveExportFileToDevice('json')}>
+                      <Ionicons name="save-outline" size={20} color="#4338ca" />
+                      <Text style={styles.exportButtonText}>Lưu JSON vào máy</Text>
+                    </Pressable>
+                    <Pressable style={styles.exportButton} onPress={() => saveExportFileToDevice('csv')}>
+                      <Ionicons name="save-outline" size={20} color="#4338ca" />
+                      <Text style={styles.exportButtonText}>Lưu CSV vào máy</Text>
+                    </Pressable>
+                  </View>
+                  <Text style={styles.exportHint}>
+                    Nếu máy không cho chọn Tải xuống, hãy tạo thư mục con (ví dụ MangaBackup) rồi chọn thư mục đó.
+                  </Text>
+                  {hasSavedExportDir && (
+                    <Pressable style={styles.changeDirButton} onPress={changeExportDirectory}>
+                      <Ionicons name="folder-outline" size={14} color="#4338ca" />
+                      <Text style={styles.changeDirButtonText}>Đổi thư mục lưu</Text>
+                    </Pressable>
+                  )}
+                </>
+              )}
               {backupStatus && <Text style={styles.statusText}>{backupStatus}</Text>}
             </View>
 
@@ -829,8 +816,7 @@ export default function SettingsScreen() {
                 <Text style={styles.primaryBtnText}>Khôi phục dữ liệu mẫu</Text>
               </Pressable>
             </View>
-          </ScrollView>
-        </TouchableWithoutFeedback>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -1147,6 +1133,27 @@ const styles = StyleSheet.create({
   exportButtonText: {
     color: '#4338ca',
     fontSize: 13,
+    fontWeight: '600',
+  },
+  exportHint: {
+    fontSize: 12,
+    color: '#64748b',
+    marginTop: 8,
+  },
+  changeDirButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+    marginTop: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: '#eef2ff',
+  },
+  changeDirButtonText: {
+    color: '#4338ca',
+    fontSize: 12,
     fontWeight: '600',
   },
 });
