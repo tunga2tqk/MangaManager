@@ -34,7 +34,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
-import { useNavigation } from 'expo-router';
+import { useFocusEffect, useNavigation } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -562,37 +562,40 @@ export default function HomeScreen() {
   }, [commit, flushNow]);
 
   // Handle Android hardware back button: detail -> hoàn tác từng bước -> hỏi Lưu/Hủy -> thoát.
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
+  // Chỉ đăng ký khi Home đang được focus để không xử lý Back ngầm ở tab/màn khác.
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== 'android') return;
 
-    const onBackPress = () => {
-      if (screen === 'detail') {
-        handleDetailBack();
-        return true;
-      }
-      if (sessionOpCountRef.current > 0) {
-        const op = pendingOpsRef.current[pendingOpsRef.current.length - 1];
-        if (undo()) {
-          showUndoFeedback(op?.label ?? '');
+      const onBackPress = () => {
+        if (screen === 'detail') {
+          handleDetailBack();
+          return true;
         }
-        return true;
-      }
-      if (hasDeferredOpsRef.current) {
-        const s = pendingDeferredSummaryRef.current;
-        showPendingDialog(
-          formatChangeList(pendingDeferredNetChangesRef.current, 10),
-          `+${s.added} / −${s.removed} / ~${s.modified}`,
-          () => commit(),
-          () => discard(),
-          true,
-        );
-        return true;
-      }
-      return false; // allow default behavior (exit app)
-    };
-    const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
-    return () => sub.remove();
-  }, [screen, handleDetailBack, undo, showUndoFeedback, showPendingDialog, commit, discard]);
+        if (sessionOpCountRef.current > 0) {
+          const op = pendingOpsRef.current[pendingOpsRef.current.length - 1];
+          if (undo()) {
+            showUndoFeedback(op?.label ?? '');
+          }
+          return true;
+        }
+        if (hasDeferredOpsRef.current) {
+          const s = pendingDeferredSummaryRef.current;
+          showPendingDialog(
+            formatChangeList(pendingDeferredNetChangesRef.current, 10),
+            `+${s.added} / −${s.removed} / ~${s.modified}`,
+            () => commit(),
+            () => discard(),
+            true,
+          );
+          return true;
+        }
+        return false; // allow default behavior (exit app)
+      };
+      const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
+      return () => sub.remove();
+    }, [screen, handleDetailBack, undo, showUndoFeedback, showPendingDialog, commit, discard]),
+  );
 
   // Sau khi commit/discard đã render (dataRef autosave đã mới), flush rồi mới thoát.
   // Lỗi lưu thì KHÔNG thoát và báo lỗi (cho phép thử lại).
