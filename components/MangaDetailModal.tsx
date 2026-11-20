@@ -61,10 +61,12 @@ export function ChapterCell({
   const is3DigitsPlus = numStr.length >= 3;
 
   const baseFontSize = fontSize ?? 14;
-  const effectiveFontSize = is3DigitsPlus && size ? Math.min(baseFontSize, Math.round(size * 0.38)) : baseFontSize;
+  const effectiveFontSize = size
+    ? (is3DigitsPlus ? Math.min(baseFontSize, Math.round(size * (numStr.length === 3 ? 0.34 : 0.30))) : baseFontSize)
+    : baseFontSize;
 
   const paddingHorizontal = size
-    ? (is3DigitsPlus ? 2 : Math.max(2, Math.round(effectiveFontSize * 0.2)))
+    ? (is3DigitsPlus ? 1 : Math.max(2, Math.round(effectiveFontSize * 0.2)))
     : Math.max(4, Math.round(effectiveFontSize * 0.5));
   const paddingVertical = size
     ? 2
@@ -91,7 +93,7 @@ export function ChapterCell({
       <Text
         numberOfLines={1}
         adjustsFontSizeToFit={true}
-        minimumFontScale={0.5}
+        minimumFontScale={0.7}
         style={[
           styles.chapterNumber,
           isOwned && styles.chapterNumberOwned,
