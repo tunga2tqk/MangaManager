@@ -1,5 +1,5 @@
 import type { AttributeGroup, MangaSeries } from '../types';
-import { buildRestoreList, mergeImportedSeries, parseImportJson } from '../utils/importOps';
+import { buildRestoreList, mergeImportedSeries, parseImportJson, resolveRestoredHistory } from '../utils/importOps';
 import { diffSeriesLists } from '../utils/opLog';
 
 let passed = 0;
@@ -644,6 +644,44 @@ assert(brNoMatch.added === 1 && brNoMatch.removed === 1 && brNoMatch.list.length
 const brCoverOnly = makeSeries({ id: 'br-cover-only', name: 'C', coverImageUri: 'c' });
 const brCoverOnlyRes = buildRestoreList([brCoverOnly], [withoutImages(brCoverOnly)]);
 assert(brCoverOnlyRes.imagesCarried === 1 && brCoverOnlyRes.list[0].coverImageUri === 'c' && (brCoverOnlyRes.list[0].galleryImageUris ?? []).length === 0, 'buildRestoreList: chỉ ảnh bìa được giữ, imagesCarried 1');
+
+// ---- resolveRestoredHistory: giữ lịch sử cục bộ khi bản sao lưu thiếu/hỏng history ----
+const histLocalA = { timestamp: '2026-11-01T00:00:00.000Z', action: 'Tạo', seriesId: 'a' };
+const histLocalB = { timestamp: '2026-11-02T00:00:00.000Z', action: 'Sửa' };
+const histLocal = [histLocalA, histLocalB];
+const histGood1 = { timestamp: '2026-11-03T00:00:00.000Z', action: 'Backup 1' };
+const histGood2 = { timestamp: '2026-11-04T00:00:00.000Z', action: 'Backup 2' };
+const histLocalJson = JSON.stringify(histLocal);
+
+assert(JSON.stringify(resolveRestoredHistory(undefined, histLocal)) === histLocalJson, 'resolveRestoredHistory: backup thiếu/undefined => giữ local');
+assert(JSON.stringify(resolveRestoredHistory(null, histLocal)) === histLocalJson, 'resolveRestoredHistory: backup null => giữ local');
+assert(JSON.stringify(resolveRestoredHistory({ timestamp: 'x', action: 'y' }, histLocal)) === histLocalJson, 'resolveRestoredHistory: backup object (không phải mảng) => giữ local');
+assert(JSON.stringify(resolveRestoredHistory('abc', histLocal)) === histLocalJson, 'resolveRestoredHistory: backup chuỗi => giữ local');
+assert(JSON.stringify(resolveRestoredHistory(42, histLocal)) === histLocalJson, 'resolveRestoredHistory: backup số => giữ local');
+
+const histEmptyBackup = resolveRestoredHistory([], histLocal);
+assert(histEmptyBackup.length === 0, 'resolveRestoredHistory: backup mảng rỗng => []');
+
+const histAllGood = resolveRestoredHistory([histGood1, histGood2], histLocal);
+assert(histAllGood.length === 2, 'resolveRestoredHistory: toàn hợp lệ => giữ nguyên 2 mục');
+assert(histAllGood[0] === histGood1 && histAllGood[1] === histGood2, 'resolveRestoredHistory: toàn hợp lệ giữ đúng thứ tự');
+
+const histMixed = resolveRestoredHistory([histGood1, null, histGood2, 42, 'x', { name: 'thiếu trường' }], histLocal);
+assert(histMixed.length === 2, 'resolveRestoredHistory: lẫn hợp lệ + hỏng => chỉ giữ 2 mục hợp lệ');
+assert(histMixed[0] === histGood1 && histMixed[1] === histGood2, 'resolveRestoredHistory: lẫn hợp lệ + hỏng giữ đúng thứ tự');
+
+assert(JSON.stringify(resolveRestoredHistory([null, 42, 'x', { name: 'thiếu trường' }], histLocal)) === histLocalJson, 'resolveRestoredHistory: toàn hỏng => giữ local');
+assert(JSON.stringify(resolveRestoredHistory([{ action: 'Thiếu timestamp' }, { timestamp: '2026-11-05T00:00:00.000Z' }], histLocal)) === histLocalJson, 'resolveRestoredHistory: object thiếu trường bắt buộc => coi là hỏng => giữ local');
+
+const histBackupForMutate = [histGood1, null];
+const histBackupBefore = JSON.stringify(histBackupForMutate);
+const histLocalForMutate = [histLocalA, histLocalB];
+const histLocalBefore = JSON.stringify(histLocalForMutate);
+resolveRestoredHistory(histBackupForMutate, histLocalForMutate);
+assert(JSON.stringify(histBackupForMutate) === histBackupBefore, 'resolveRestoredHistory: không mutate backupHistory');
+assert(JSON.stringify(histLocalForMutate) === histLocalBefore, 'resolveRestoredHistory: không mutate localHistory');
+
+assert(resolveRestoredHistory(undefined, []).length === 0, 'resolveRestoredHistory: local rỗng + backup thiếu => []');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

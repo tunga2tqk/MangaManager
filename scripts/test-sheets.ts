@@ -3,6 +3,7 @@ import {
   interpretBackupResponse,
   interpretPingResponse,
   interpretSimpleOk,
+  isRestorePayloadOk,
   redactSnippet,
 } from '../utils/sheetsResponse';
 
@@ -132,6 +133,17 @@ const ulErr = interpretSimpleOk(classifySheetsResponse(200, json({ ok: false, er
 assert(ulErr.ok === false && ulErr.message.includes('tài khoản bị chặn'), 'user_login: ok:false kèm error');
 assert(interpretSimpleOk(classifySheetsResponse(200, '<html>login</html>')).ok === false, 'user_login: html là thất bại');
 assert(interpretSimpleOk(classifySheetsResponse(200, '')).ok === false, 'user_login: empty là thất bại');
+
+// ---- isRestorePayloadOk: kiểm payload.ok chặt ----
+assert(isRestorePayloadOk({ ok: true }) === true, 'isRestorePayloadOk: ok:true => đạt');
+assert(isRestorePayloadOk({ ok: false }) === false, 'isRestorePayloadOk: ok:false => không đạt');
+assert(isRestorePayloadOk({}) === false, 'isRestorePayloadOk: thiếu ok => không đạt');
+assert(isRestorePayloadOk({ ok: 'true' }) === false, 'isRestorePayloadOk: ok là chuỗi "true" => không đạt');
+assert(isRestorePayloadOk({ ok: 1 }) === false, 'isRestorePayloadOk: ok là 1 => không đạt');
+assert(isRestorePayloadOk({ ok: null }) === false, 'isRestorePayloadOk: ok là null => không đạt');
+assert(isRestorePayloadOk(null) === false, 'isRestorePayloadOk: payload null => không đạt');
+assert(isRestorePayloadOk([1, 2]) === false, 'isRestorePayloadOk: payload mảng => không đạt');
+assert(isRestorePayloadOk('x') === false, 'isRestorePayloadOk: payload chuỗi => không đạt');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

@@ -15,10 +15,10 @@ import {
   type DetachResult,
   type MoveResult,
 } from '@/utils/groupOps';
-import { buildRestoreList, parseImportJson } from '@/utils/importOps';
+import { buildRestoreList, parseImportJson, resolveRestoredHistory } from '@/utils/importOps';
 import type { ChangeSummary, PendingOp, SeriesChange, TouchedByDeferred } from '@/utils/opLog';
 import { makeBackupFileName } from '@/utils/exportFileName';
-import { classifySheetsResponse, interpretBackupResponse } from '@/utils/sheetsResponse';
+import { classifySheetsResponse, interpretBackupResponse, isRestorePayloadOk } from '@/utils/sheetsResponse';
 
 const BACKUP_SETTINGS_FILE =
   FileSystem.documentDirectory + 'mangamanager-backup-settings.json';
@@ -545,12 +545,17 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           'Google Sheets trả về phản hồi không phải JSON hợp lệ. Hãy triển khai Web App với quyền "Bất kỳ ai" (Anyone) và dùng URL kết thúc bằng /exec.',
         );
       }
-      const payload = (classification.payload ?? {}) as Record<string, unknown>;
-      if (payload.ok === false) {
+      const payload = classification.payload;
+      if (!isRestorePayloadOk(payload)) {
+        const record =
+          payload !== null && typeof payload === 'object' && !Array.isArray(payload)
+            ? (payload as Record<string, unknown>)
+            : null;
+        const errorValue = record?.error;
         const err =
-          typeof payload.error === 'string' && payload.error.length > 0
-            ? payload.error
-            : 'Lỗi không xác định từ Google Sheets.';
+          typeof errorValue === 'string' && errorValue.length > 0
+            ? errorValue
+            : 'Phản hồi không hợp lệ (thiếu trạng thái ok).';
         throw new Error(`Google Sheets báo lỗi: ${err}`);
       }
       const data =
@@ -575,10 +580,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       const parsed = parseImportJson(JSON.stringify({ seriesList: rawSeriesList }));
       const restoredSeries = parsed.list;
 
-      // history/attributeGroups sai kiểu thì bỏ qua phần đó (history → [], groups → giữ nguyên).
+      // history dùng resolveRestoredHistory (giữ lịch sử cục bộ khi sao lưu thiếu/hỏng); groups sai kiểu thì giữ nguyên.
       const rawHistory = data?.history ?? payload.history;
       const rawGroups = data?.attributeGroups ?? payload.attributeGroups;
-      const restoredHistory = Array.isArray(rawHistory) ? (rawHistory as ChangeHistoryEntry[]) : [];
       const restoredGroups = Array.isArray(rawGroups) ? (rawGroups as AttributeGroup[]) : [];
 
       // Mọi tính toán xong TRƯỚC khi hiện Alert xác nhận.
@@ -600,6 +604,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       if (N < M || K > 0) {
         message += `\n\nKhôi phục sẽ XÓA các bộ chỉ có trên máy.\nNên bấm Lưu JSON vào máy trước.`;
       }
+      message += `\n\nLưu ý: bản sao lưu không chứa ảnh. Ảnh đang có trên máy được giữ lại theo từng bộ truyện; bộ đã bị xóa rồi khôi phục sẽ không có ảnh.`;
 
       Alert.alert(
         'Xác nhận khôi phục',
@@ -612,7 +617,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
             onPress: () => {
               setSeriesList(restore.list);
               clear();
-              setChangeHistory(restoredHistory);
+              setChangeHistory((prev) => resolveRestoredHistory(rawHistory, prev));
               if (restoredGroups.length > 0) {
                 setAttributeGroups(restoredGroups);
               }

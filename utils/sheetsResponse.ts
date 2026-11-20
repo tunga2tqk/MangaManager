@@ -159,3 +159,7 @@ export function interpretSimpleOk(classification: SheetsClassification): SheetsI
   }
   return { ok: false, message: 'Phản hồi không hợp lệ từ Google Sheets.' };
 }
+
+export function isRestorePayloadOk(payload: unknown): payload is Record<string, unknown> {
+  return isRecord(payload) && payload.ok === true;
+}

@@ -1,5 +1,6 @@
 import type { AttributeGroup, Chapter, MangaSeries, SpecialChapter } from '@/types';
 import { normalizeSeriesList } from '@/utils/groupOps';
+import type { ChangeHistoryEntry } from '@/hooks/useMangaData';
 
 export interface SkippedImportItem {
   index: number;
@@ -419,4 +420,37 @@ export function buildRestoreList(
   const removed = current.filter((s) => !usedIds.has(s.id)).length;
 
   return { list: normalizeSeriesList(list), added, updated, unchanged, removed, imagesCarried };
+}
+
+/**
+ * Một phần tử lịch sử hợp lệ phải là object (không phải mảng) có trường bắt buộc
+ * `timestamp` (string) và `action` (string). Không chứa snapshot dữ liệu.
+ */
+export function isValidHistoryEntry(value: unknown): boolean {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const entry = value as Record<string, unknown>;
+  return typeof entry.timestamp === 'string' && typeof entry.action === 'string';
+}
+
+/**
+ * Chọn lịch sử cho thao tác khôi phục:
+ * - backupHistory không phải mảng => giữ localHistory.
+ * - backupHistory là mảng rỗng => [] (bản sao lưu cố ý rỗng).
+ * - mảng không rỗng => giữ các phần tử hợp lệ theo đúng thứ tự; nếu toàn hỏng => localHistory.
+ * Không mutate đầu vào, không chứa snapshot dữ liệu.
+ */
+export function resolveRestoredHistory(
+  backupHistory: unknown,
+  localHistory: ChangeHistoryEntry[],
+): ChangeHistoryEntry[] {
+  if (!Array.isArray(backupHistory)) {
+    return localHistory;
+  }
+  if (backupHistory.length === 0) {
+    return [];
+  }
+  const valid = backupHistory.filter(isValidHistoryEntry) as ChangeHistoryEntry[];
+  return valid.length > 0 ? valid : localHistory;
 }
