@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
+import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -93,6 +94,8 @@ export default function SettingsScreen() {
     hasSavedExportDir,
     resetToSeed,
   } = useAppData();
+
+  const router = useRouter();
 
   const [inputWebClientId, setInputWebClientId] = useState(webClientId);
   const [inputAndroidClientId, setInputAndroidClientId] = useState(androidClientId);
@@ -517,6 +520,14 @@ export default function SettingsScreen() {
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled">
             <View style={styles.section}>
+              <Pressable style={styles.navRow} onPress={() => router.push('/stats')}>
+                <Ionicons name="stats-chart-outline" size={22} color="#4338ca" />
+                <Text style={styles.navRowText}>Thống kê</Text>
+                <Ionicons name="chevron-forward" size={20} color="#94a3b8" />
+              </Pressable>
+            </View>
+
+            <View style={styles.section}>
               <Text style={styles.label}>Tài khoản Google & Đồng bộ</Text>
               {isLoggedIn && user ? (
                 <View style={styles.card}>
@@ -867,6 +878,23 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#e2e8f0',
     padding: 12,
+  },
+  navRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    paddingHorizontal: 14,
+    minHeight: 48,
+  },
+  navRowText: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#1e293b',
   },
   accountHeader: {
     flexDirection: 'row',

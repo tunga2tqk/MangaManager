@@ -22,13 +22,6 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="stats"
-        options={{
-          title: 'Thống kê',
-          tabBarIcon: ({ color }) => <Ionicons name="stats-chart-outline" size={24} color={color as string} />,
-        }}
-      />
-      <Tabs.Screen
         name="history"
         options={{
           title: 'Lịch sử',

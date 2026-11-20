@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { getOwnedCount, getTrackedCount } from '@/components/MangaCard';
 import { useAppData } from '@/contexts/AppDataContext';
@@ -24,6 +25,8 @@ function toPercentWidth(percent: number): `${number}%` {
 
 export default function StatsScreen() {
   const { seriesList } = useAppData();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   const stats = useMemo(() => {
     const rows: SeriesStat[] = (seriesList ?? [])
@@ -46,12 +49,18 @@ export default function StatsScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
+        <Pressable
+          onPress={() => router.back()}
+          style={styles.backButton}
+          accessibilityLabel="Quay lại">
+          <Ionicons name="arrow-back" size={24} color="#1e293b" />
+        </Pressable>
         <Text style={styles.headerTitle}>Thống kê bộ sưu tập</Text>
       </View>
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: 32 + insets.bottom }]}
         showsVerticalScrollIndicator={false}>
         <View style={styles.overviewCard}>
           <View style={styles.overviewStatRow}>
@@ -127,6 +136,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#f8fafc',
   },
   header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 14,
     backgroundColor: '#fff',
@@ -137,6 +149,12 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '700',
     color: '#1e293b',
+  },
+  backButton: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   scroll: {
     flex: 1,
