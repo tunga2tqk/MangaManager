@@ -31,6 +31,7 @@ interface MangaDetailModalProps {
   onOpenGallery: () => void;
   onFilterChange: (filter: ChapterFilter) => void;
   onDelete: (id: string) => void;
+  onEditSeries?: () => void;
   onAddSpecial: () => void;
   onChapterPress: (number: number) => void;
   onSpecialPress: (id: string) => void;
@@ -135,6 +136,7 @@ export default function MangaDetailModal({
   onOpenGallery,
   onFilterChange,
   onDelete,
+  onEditSeries,
   onAddSpecial,
   onChapterPress,
   onSpecialPress,
@@ -189,43 +191,55 @@ export default function MangaDetailModal({
         </Pressable>
 
         <View style={styles.detailHeaderContent}>
-          <View style={styles.detailTitleRow}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, justifyContent: 'flex-end' }}>
-              {!isGroup && (
-                <View style={styles.chapterFilterBar}>
-                  {filterOptions.map(({ key, label }) => (
-                    <Pressable
-                      key={key}
-                      style={[
-                        styles.chapterFilterBtn,
-                        effectiveFilter === key && styles.chapterFilterBtnActive,
-                        key === 'trial' && effectiveFilter === key && styles.chapterFilterBtnTrialActive,
-                      ]}
-                      onPress={() => onFilterChange(key)}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                        <Text
-                          style={[
-                            styles.chapterFilterBtnText,
-                            effectiveFilter === key && styles.chapterFilterBtnTextActive,
-                            key === 'trial' && effectiveFilter === key && styles.chapterFilterBtnTextTrialActive,
-                          ]}>
-                          {label}
-                        </Text>
-                      </View>
-                    </Pressable>
-                  ))}
-                </View>
-              )}
-
-              <Pressable onPress={() => onDelete(series.id)} style={{ padding: 6 }}>
-                <Ionicons name="trash-outline" size={22} color="#ef4444" />
-              </Pressable>
-            </View>
+          <View style={styles.detailNameBlock}>
+            <Text style={styles.detailName} numberOfLines={2} ellipsizeMode="tail">
+              {series.name}
+            </Text>
+            {!isGroup && (
+              <Text style={styles.detailSubtitle}>{owned}/{total} tập · {(series.tags || []).join(', ')}</Text>
+            )}
           </View>
+          <View style={styles.detailHeaderActions}>
+            {!isGroup && (
+              <View style={styles.chapterFilterBar}>
+                {filterOptions.map(({ key, label }) => (
+                  <Pressable
+                    key={key}
+                    style={[
+                      styles.chapterFilterBtn,
+                      effectiveFilter === key && styles.chapterFilterBtnActive,
+                      key === 'trial' && effectiveFilter === key && styles.chapterFilterBtnTrialActive,
+                    ]}
+                    onPress={() => onFilterChange(key)}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <Text
+                        style={[
+                          styles.chapterFilterBtnText,
+                          effectiveFilter === key && styles.chapterFilterBtnTextActive,
+                          key === 'trial' && effectiveFilter === key && styles.chapterFilterBtnTextTrialActive,
+                        ]}>
+                        {label}
+                      </Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+            )}
 
-          {!isGroup && (
-            <Text style={styles.detailSubtitle}>{owned}/{total} tập · {(series.tags || []).join(', ')}</Text>
-          )}
+            {onEditSeries ? (
+              <Pressable
+                onPress={onEditSeries}
+                hitSlop={10}
+                accessibilityLabel="Sửa bộ"
+                style={{ padding: 6 }}>
+                <Ionicons name="create-outline" size={22} color="#6366f1" />
+              </Pressable>
+            ) : null}
+
+            <Pressable onPress={() => onDelete(series.id)} style={{ padding: 6 }}>
+              <Ionicons name="trash-outline" size={22} color="#ef4444" />
+            </Pressable>
+          </View>
         </View>
       </View>
 
@@ -418,8 +432,21 @@ const styles = StyleSheet.create({
   },
   detailHeaderContent: {
     flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
-  detailTitleRow: {
+  detailNameBlock: {
+    flex: 1,
+    minWidth: 0,
+  },
+  detailName: {
+    fontSize: 20,
+    fontWeight: '600',
+    color: '#1e293b',
+  },
+  detailHeaderActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,

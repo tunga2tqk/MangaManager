@@ -79,8 +79,6 @@ export default function HomeScreen() {
     commit,
     discard,
     pendingOps,
-    pendingSummary,
-    pendingNetChanges,
     pendingDeferredNetChanges,
     pendingDeferredSummary,
     hasDeferredOps,
@@ -527,21 +525,6 @@ export default function HomeScreen() {
     },
     [requestExit],
   );
-
-  // Nút thoát ở header: giữ nguyên hành vi cũ (hỏi khi còn pendingOps bất kỳ).
-  const handleExitPress = useCallback(() => {
-    if (pendingOps.length === 0) {
-      requestExit();
-      return;
-    }
-    showPendingDialog(
-      formatChangeList(pendingNetChanges, 10),
-      `+${pendingSummary.added} / −${pendingSummary.removed} / ~${pendingSummary.modified}`,
-      () => commit(),
-      () => discard(),
-      true,
-    );
-  }, [pendingOps, pendingSummary, pendingNetChanges, discard, commit, requestExit, showPendingDialog]);
 
   // Mở dialog Lưu/Hủy/Ở lại cho các thay đổi chưa chốt (deferred) từ thanh Home.
   const openPendingDialog = useCallback(
@@ -1583,17 +1566,31 @@ export default function HomeScreen() {
           <Ionicons name="search" size={18} color="#94a3b8" />
           <TextInput
             style={styles.searchInput}
-            placeholder="Tìm kiếm tên truyện, tập đặc biệt..."
+            placeholder="Tìm kiếm..."
             placeholderTextColor="#94a3b8"
             value={searchQuery}
             onChangeText={setSearchQuery}
           />
           {searchQuery.length > 0 && (
-            <Pressable onPress={() => setSearchQuery('')}>
+            <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
               <Ionicons name="close-circle" size={18} color="#94a3b8" />
             </Pressable>
           )}
         </View>
+
+        <Pressable
+          style={styles.draftButton}
+          onPress={() => Alert.alert('', 'Sẽ có sau')}
+          accessibilityLabel="Nháp">
+          <Ionicons name="create-outline" size={18} color="#6366f1" />
+          <Text
+            style={styles.draftButtonText}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.7}>
+            Nháp
+          </Text>
+        </Pressable>
 
         <Pressable
           style={[
@@ -1673,46 +1670,12 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <Ionicons name="library-outline" size={28} color="#6366f1" />
-        {screen === 'main' ? (
-          <Text style={styles.headerTitle}>Quản lý Truyện Tranh</Text>
-        ) : (
-          <Pressable
-            style={styles.headerTitlePressable}
-            onPress={() => {
-              if (selectedSeries) {
-                openEditSeriesModal(selectedSeries);
-              }
-            }}>
-            <Text style={styles.headerTitleText} numberOfLines={1}>
-              {selectedSeries?.name ?? 'Chi tiết'}
-            </Text>
-          </Pressable>
-        )}
-        {screen === 'main' && (
-          <Pressable
-            style={styles.headerAddButton}
-            onPress={() => { resetCreateForm(); setShowCreateModal(true); }}
-            android_ripple={{ color: 'rgba(255,255,255,0.12)', radius: 20 }}>
-            <Ionicons name="add" size={24} color="#fff" />
-          </Pressable>
-        )}
-        {screen === 'main' && Platform.OS === 'android' && (
-          <Pressable
-            style={styles.headerExitButton}
-            onPress={handleExitPress}
-            android_ripple={{ color: 'rgba(255,255,255,0.12)', radius: 20 }}>
-            <Ionicons name="exit-outline" size={24} color="#fff" />
-          </Pressable>
-        )}
-        {saveError && (
-          <View style={styles.errorIndicator}>
-            <Ionicons name="alert-circle" size={16} color="#ef4444" style={{ marginRight: 4 }} />
-            <Text style={styles.errorText}>Lỗi lưu!</Text>
-          </View>
-        )}
-      </View>
+      {saveError && (
+        <View style={styles.errorBanner}>
+          <Ionicons name="alert-circle" size={14} color="#ffffff" style={{ marginRight: 6 }} />
+          <Text style={styles.errorBannerText}>Lỗi lưu!</Text>
+        </View>
+      )}
 
       <View style={styles.body}>
         {renderMainScreen()}
@@ -1760,6 +1723,11 @@ export default function HomeScreen() {
               onOpenGallery={() => setShowGalleryModal(true)}
               onFilterChange={setChapterFilter}
               onDelete={handleDeleteSeries}
+              onEditSeries={() => {
+                if (selectedSeries) {
+                  openEditSeriesModal(selectedSeries);
+                }
+              }}
               onAddSpecial={() => setShowSpecialChapterModal(true)}
               onChapterPress={handleOpenQuantityModalForChapter}
               onSpecialPress={handleOpenQuantityModalForSpecial}
