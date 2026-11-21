@@ -21,6 +21,24 @@ export const styles = StyleSheet.create({
     bottom: 0,
     backgroundColor: '#f8fafc',
   },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: GRID_PADDING,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
+    backgroundColor: '#fff',
+  },
+  headerTitlePressable: {
+    flex: 1,
+  },
+  headerTitleText: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#1e293b',
+  },
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',

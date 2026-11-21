@@ -1677,6 +1677,23 @@ export default function HomeScreen() {
         </View>
       )}
 
+      {screen === 'detail' && (
+        <View style={styles.header}>
+          <Ionicons name="library-outline" size={28} color="#6366f1" />
+          <Pressable
+            style={styles.headerTitlePressable}
+            onPress={() => {
+              if (selectedSeries) {
+                openEditSeriesModal(selectedSeries);
+              }
+            }}>
+            <Text style={styles.headerTitleText} numberOfLines={1}>
+              {selectedSeries?.name ?? 'Chi tiết'}
+            </Text>
+          </Pressable>
+        </View>
+      )}
+
       <View style={styles.body}>
         {renderMainScreen()}
         {screen === 'main' && hasDeferredOps && (
@@ -1723,11 +1740,6 @@ export default function HomeScreen() {
               onOpenGallery={() => setShowGalleryModal(true)}
               onFilterChange={setChapterFilter}
               onDelete={handleDeleteSeries}
-              onEditSeries={() => {
-                if (selectedSeries) {
-                  openEditSeriesModal(selectedSeries);
-                }
-              }}
               onAddSpecial={() => setShowSpecialChapterModal(true)}
               onChapterPress={handleOpenQuantityModalForChapter}
               onSpecialPress={handleOpenQuantityModalForSpecial}
