@@ -5,6 +5,7 @@ import {
   computeDeleteSeries,
   computeDetachFromGroup,
   computeMoveIntoGroup,
+  computeCreateParentId,
   getAncestors,
   getChildren,
   getDeleteSummary,
@@ -127,6 +128,52 @@ const createdDup = computeCreateGroup('  bộ lớn  ', dupList);
 assert(createdDup.ok === false, 'createGroup: trùng tên bộ lớn bị từ chối');
 assert(createdDup.code === 'duplicate-name', 'createGroup: code duplicate-name');
 assert(createdDup.seriesList === dupList, 'createGroup: trùng tên giữ nguyên list');
+
+// computeCreateParentId (xác định cha đích khi tạo bộ mới từ màn chi tiết)
+const createFromNull = computeCreateParentId(null, tree);
+assert(createFromNull.ok === true && createFromNull.parentId === null && createFromNull.relation === 'root', 'computeCreateParentId: sourceId null => root');
+
+const createChildOfGroup = computeCreateParentId('doremon', tree);
+assert(createChildOfGroup.ok === true && createChildOfGroup.parentId === 'doremon' && createChildOfGroup.relation === 'child', 'computeCreateParentId: bộ lớn => child chính nó');
+
+const createSibling = computeCreateParentId('ngan', tree);
+assert(createSibling.ok === true && createSibling.parentId === 'nam-2020' && createSibling.relation === 'sibling', 'computeCreateParentId: bộ thường có cha => sibling');
+
+const createRootOfChildless = computeCreateParentId('doc-lap', tree);
+assert(createRootOfChildless.ok === true && createRootOfChildless.parentId === null && createRootOfChildless.relation === 'root', 'computeCreateParentId: bộ thường không cha => root');
+
+const createUnknown = computeCreateParentId('nope', tree);
+assert(createUnknown.ok === false && createUnknown.code === 'not-found' && typeof createUnknown.error === 'string', 'computeCreateParentId: sourceId không tồn tại => not-found');
+
+const orphanParentList = [makeSeries({ id: 'or-phan', parentId: 'mat-cha' })];
+const createOrphanParent = computeCreateParentId('or-phan', orphanParentList);
+assert(createOrphanParent.ok === false && createOrphanParent.code === 'not-found', 'computeCreateParentId: cha của bộ thường không tồn tại => not-found');
+
+const nestedGroup = makeSeries({ id: 'nested-group', isGroup: true, parentId: 'outer-group' });
+const outerGroup = makeSeries({ id: 'outer-group', isGroup: true });
+const nestedList = [nestedGroup, outerGroup];
+const createNestedGroup = computeCreateParentId('nested-group', nestedList);
+assert(createNestedGroup.ok === true && createNestedGroup.parentId === 'nested-group' && createNestedGroup.relation === 'child', 'computeCreateParentId: bộ lớn lồng bộ lớn => vẫn child chính nó');
+
+const deepChild = makeSeries({ id: 'deep-child', parentId: 'mid' });
+const mid = makeSeries({ id: 'mid', parentId: 'root-group' });
+const rootGroup = makeSeries({ id: 'root-group', isGroup: true });
+const deepList = [deepChild, mid, rootGroup];
+const createDeepChild = computeCreateParentId('deep-child', deepList);
+assert(createDeepChild.ok === true && createDeepChild.parentId === 'mid' && createDeepChild.relation === 'sibling', 'computeCreateParentId: bộ thường lồng 2 cấp => sibling cha trực tiếp');
+
+const listBeforeCreate = JSON.stringify(deepList);
+computeCreateParentId('deep-child', deepList);
+assert(JSON.stringify(deepList) === listBeforeCreate, 'computeCreateParentId: không mutate list đầu vào');
+
+const emptyCreate = computeCreateParentId(null, []);
+assert(emptyCreate.ok === true && emptyCreate.parentId === null && emptyCreate.relation === 'root', 'computeCreateParentId: list rỗng với sourceId null => root');
+
+const emptyUnknown = computeCreateParentId('x', []);
+assert(emptyUnknown.ok === false && emptyUnknown.code === 'not-found', 'computeCreateParentId: list rỗng với sourceId => not-found');
+
+assert('code' in createUnknown && 'error' in createUnknown, 'computeCreateParentId: not-found có code/error');
+assert(!('code' in createChildOfGroup) && !('error' in createChildOfGroup), 'computeCreateParentId: ok không có code/error');
 
 // computeMoveIntoGroup (đưa bộ bất kỳ loại vào bộ bất kỳ loại khác)
 const moveOk = computeMoveIntoGroup('doc-lap', 'doremon', tree);

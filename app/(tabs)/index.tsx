@@ -22,6 +22,7 @@ import { toggleChapterStatus, toggleSpecialChapterStatus } from '@/utils/chapter
 import { capMatches, findChapterMatches, normalizeQueryText, parseSearchQuery, REGULAR_SEARCH_CAP } from '@/utils/searchOps';
 import {
   applyGroupDraft,
+  computeCreateParentId,
   generateId,
   getCompactPath,
   getDeleteSummary,
@@ -30,6 +31,7 @@ import {
   getHighlightedSeriesIds,
   getPath,
   groupErrorToMessage,
+  isCyclic,
 } from '@/utils/groupOps';
 import { Ionicons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -159,6 +161,10 @@ export default function HomeScreen() {
   const [formAddedChildIds, setFormAddedChildIds] = useState<string[]>([]);
   const [formRemovedChildIds, setFormRemovedChildIds] = useState<string[]>([]);
   const [pickerMode, setPickerMode] = useState<'parent' | 'child' | null>(null);
+
+  // Ngữ cảnh cha khi mở form tạo bộ từ nút "+" ở màn chi tiết (không dùng cho chế độ sửa).
+  const [createParentId, setCreateParentId] = useState<string | null>(null);
+  const [createRelation, setCreateRelation] = useState<'child' | 'sibling' | 'root' | null>(null);
 
   // Kích thước icon động dựa trên sizeMultiplier (1-10)
   // sizeMultiplier = 5 là kích thước mặc định (100%)
@@ -798,18 +804,34 @@ export default function HomeScreen() {
     setFormAddedChildIds([]);
     setFormRemovedChildIds([]);
     setPickerMode(null);
+    setCreateParentId(null);
+    setCreateRelation(null);
   };
+
+  // Đọc giá trị mới nhất khi bấm "+" mà không cần thêm phụ thuộc vào useEffect dưới.
+  const createCtxRef = useRef({ screen, showCreateModal, selectedSeries, seriesList });
+  createCtxRef.current = { screen, showCreateModal, selectedSeries, seriesList };
 
   // Phản hồi yêu cầu tạo bộ từ nút "+" trên thanh tab (route giả "add").
   useEffect(() => {
     if (createRequestCount === handledCreateRef.current) return;
     handledCreateRef.current = createRequestCount;
-    if (showCreateModal) return;
-    if (screen !== 'main') {
-      Alert.alert('', 'Hãy quay về danh sách chính để thêm bộ truyện.');
+    const ctx = createCtxRef.current;
+    if (ctx.showCreateModal) return;
+    if (ctx.screen === 'main') {
+      resetCreateForm();
+      setShowCreateModal(true);
+      return;
+    }
+    const source = ctx.selectedSeries;
+    const computed = source ? computeCreateParentId(source.id, ctx.seriesList) : null;
+    if (!source || !computed || !computed.ok) {
+      Alert.alert('', 'Không tìm thấy bộ đang mở. Hãy quay về danh sách chính để thêm bộ truyện.');
       return;
     }
     resetCreateForm();
+    setCreateParentId(computed.parentId);
+    setCreateRelation(computed.relation);
     setShowCreateModal(true);
   }, [createRequestCount]);
 
@@ -993,11 +1015,22 @@ export default function HomeScreen() {
       }
       workingList = seriesList.map((s) => (s.id === editingSeriesId ? savedSeries : s));
     } else {
+      const newId = generateId();
+      if (createParentId != null) {
+        const parentExists = seriesList.some((s) => s.id === createParentId);
+        if (!parentExists || isCyclic(newId, createParentId, seriesList)) {
+          Alert.alert('Không thể tạo', 'Bộ cha không còn tồn tại hoặc thao tác tạo vòng lặp.');
+          resetCreateForm();
+          setShowCreateModal(false);
+          return;
+        }
+      }
       savedSeries = {
-        id: generateId(),
+        id: newId,
         name,
         totalChapters: total,
         tags: tags,
+        ...(createParentId != null ? { parentId: createParentId } : {}),
         chapters: Array.from({ length: total }, (_, i) => {
           const number = i + 1;
           const preview = previewChapters.find((ch) => ch.number === number);
@@ -1783,6 +1816,13 @@ export default function HomeScreen() {
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
               contentContainerStyle={{ flexGrow: 1 }}>
+              {!editingSeriesId && createRelation != null && (
+                <Text style={{ fontSize: 12, color: '#64748b', fontStyle: 'italic', marginBottom: 8 }}>
+                  {createRelation === 'root'
+                    ? 'Bộ mới sẽ được tạo ở danh sách chính'
+                    : `Bộ mới sẽ thuộc: ${seriesList.find((s) => s.id === createParentId)?.name ?? ''}`}
+                </Text>
+              )}
               <Text style={styles.label}>Tên truyện</Text>
               <TextInput
                 style={styles.input}

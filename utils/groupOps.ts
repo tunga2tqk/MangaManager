@@ -311,6 +311,41 @@ export function computeCreateGroup(name: string, list: MangaSeries[]): CreateGro
   return { ok: true, group, seriesList: [...list, group] };
 }
 
+export type CreateParentRelation = 'child' | 'sibling' | 'root';
+
+export type CreateParentResult =
+  | { ok: true; parentId: string | null; relation: CreateParentRelation }
+  | { ok: false; code: 'not-found'; error: string };
+
+/**
+ * Tính parentId đích khi tạo bộ mới từ một bộ đang mở (nút "+" ở màn chi tiết):
+ * - sourceId rỗng -> tạo ở gốc (relation 'root').
+ * - bộ đang mở là bộ lớn (isGroup) -> tạo bộ con của chính nó (relation 'child').
+ * - bộ đang mở là bộ thường -> tạo cùng cấp: parentId = parentId của nó;
+ *   không có cha -> gốc (relation 'root'); có cha -> sibling.
+ * Hàm thuần, không sửa list đầu vào.
+ */
+export function computeCreateParentId(sourceId: string | null, list: MangaSeries[]): CreateParentResult {
+  if (!sourceId) return { ok: true, parentId: null, relation: 'root' };
+
+  const source = list.find((s) => s.id === sourceId);
+  if (!source) return { ok: false, code: 'not-found', error: 'Không tìm thấy bộ đang mở.' };
+
+  if (source.isGroup === true) {
+    return { ok: true, parentId: source.id, relation: 'child' };
+  }
+
+  if (!source.parentId) {
+    return { ok: true, parentId: null, relation: 'root' };
+  }
+
+  if (!list.some((s) => s.id === source.parentId)) {
+    return { ok: false, code: 'not-found', error: 'Không tìm thấy bộ cha.' };
+  }
+
+  return { ok: true, parentId: source.parentId, relation: 'sibling' };
+}
+
 export function computeMoveIntoGroup(
   seriesId: string,
   groupId: string,
