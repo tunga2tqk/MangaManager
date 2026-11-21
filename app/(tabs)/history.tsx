@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppData } from '@/contexts/AppDataContext';
@@ -19,6 +19,34 @@ const QUICK_DATE_OPTIONS: { key: DateRangeKey; label: string }[] = [
   { key: 'all', label: 'Tất cả' },
   { key: 'custom', label: 'Khoảng ngày' },
 ];
+
+const PAGE_SIZE = 50;
+
+interface HistoryRowData {
+  key: string;
+  timeText: string;
+  bodyText: string;
+}
+
+/** Một dòng lịch sử — tách riêng + memo để tránh re-render toàn bộ danh sách. */
+const HistoryRow = memo(function HistoryRow({
+  timeText,
+  bodyText,
+}: {
+  timeText: string;
+  bodyText: string;
+}) {
+  return (
+    <View style={styles.historyRow}>
+      <Text style={styles.historyTime}>{timeText}</Text>
+      <Text style={styles.historyText}>{bodyText}</Text>
+    </View>
+  );
+});
+
+function HistorySeparator() {
+  return <View style={styles.separator} />;
+}
 
 /** Chuẩn hóa chuỗi tìm kiếm: bỏ hoa/thường và bỏ dấu tiếng Việt (kể cả đ/Đ). */
 function normalizeSearch(text: string): string {
@@ -167,13 +195,15 @@ export default function HistoryScreen() {
 
   const dateFilterActive = appliedDate.from != null || appliedDate.to != null;
 
+  const normalizedQuery = useMemo(() => normalizeSearch(debouncedQuery), [debouncedQuery]);
+
   const filteredHistory = useMemo(() => {
     return changeHistory.filter((entry) => {
       if (debouncedQuery) {
         const haystack = normalizeSearch(
           `${entry.seriesName ?? ''} ${entry.action ?? ''} ${entry.details ?? ''}`,
         );
-        if (!haystack.includes(normalizeSearch(debouncedQuery))) return false;
+        if (!haystack.includes(normalizedQuery)) return false;
       }
 
       if (selectedTags.length > 0) {
@@ -225,6 +255,37 @@ export default function HistoryScreen() {
     setToError(null);
     setAppliedDate({ from: null, to: null });
   };
+
+  // Phân trang: hiện tối đa visibleCount mục; đổi bộ lọc/từ khóa thì quay về trang đầu.
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [debouncedQuery, selectedTags, appliedDate.from, appliedDate.to]);
+
+  // Tính sẵn chuỗi hiển thị (giờ định dạng + nội dung) để dòng chỉ render 2 chuỗi có sẵn.
+  const visibleRows = useMemo<HistoryRowData[]>(
+    () =>
+      filteredHistory.slice(0, visibleCount).map((entry) => ({
+        key: entry.timestamp,
+        timeText: new Date(entry.timestamp).toLocaleString(),
+        bodyText: `${entry.action}${entry.seriesName ? ` — ${entry.seriesName}` : ''}${
+          entry.details ? `: ${entry.details}` : ''
+        }`,
+      })),
+    [filteredHistory, visibleCount],
+  );
+
+  const renderItem = useCallback(
+    ({ item }: { item: HistoryRowData }) => (
+      <HistoryRow timeText={item.timeText} bodyText={item.bodyText} />
+    ),
+    [],
+  );
+
+  const loadMore = useCallback(() => setVisibleCount((count) => count + PAGE_SIZE), []);
+
+  const remainingCount = filteredHistory.length - visibleRows.length;
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -347,37 +408,45 @@ export default function HistoryScreen() {
         )}
       </View>
 
-      <ScrollView
+      <FlatList
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
+        data={visibleRows}
+        keyExtractor={(item) => item.key}
+        renderItem={renderItem}
+        ItemSeparatorComponent={HistorySeparator}
+        ListEmptyComponent={
+          changeHistory.length === 0 ? (
+            <View style={styles.emptyState}>
+              <Ionicons name="time-outline" size={48} color="#cbd5e1" />
+              <Text style={styles.emptyText}>Chưa có lịch sử thay đổi</Text>
+            </View>
+          ) : (
+            <View style={styles.emptyState}>
+              <Ionicons name="search-outline" size={48} color="#cbd5e1" />
+              <Text style={styles.emptyText}>Không có kết quả phù hợp</Text>
+            </View>
+          )
+        }
+        ListFooterComponent={
+          remainingCount > 0 ? (
+            <Pressable
+              onPress={loadMore}
+              style={styles.loadMoreButton}
+              accessibilityRole="button"
+              accessibilityLabel="Tải thêm lịch sử">
+              <Text style={styles.loadMoreText}>Tải thêm (còn {remainingCount})</Text>
+            </Pressable>
+          ) : undefined
+        }
+        initialNumToRender={12}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        removeClippedSubviews={Platform.OS === 'android'}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag">
-        {changeHistory.length === 0 ? (
-          <View style={styles.emptyState}>
-            <Ionicons name="time-outline" size={48} color="#cbd5e1" />
-            <Text style={styles.emptyText}>Chưa có lịch sử thay đổi</Text>
-          </View>
-        ) : filteredHistory.length === 0 ? (
-          <View style={styles.emptyState}>
-            <Ionicons name="search-outline" size={48} color="#cbd5e1" />
-            <Text style={styles.emptyText}>Không có kết quả phù hợp</Text>
-          </View>
-        ) : (
-          filteredHistory.map((entry) => (
-            <View key={entry.timestamp} style={styles.historyRow}>
-              <Text style={styles.historyTime}>
-                {new Date(entry.timestamp).toLocaleString()}
-              </Text>
-              <Text style={styles.historyText}>
-                {entry.action}
-                {entry.seriesName ? ` — ${entry.seriesName}` : ''}
-                {entry.details ? `: ${entry.details}` : ''}
-              </Text>
-            </View>
-          ))
-        )}
-      </ScrollView>
+        keyboardDismissMode="on-drag"
+      />
     </SafeAreaView>
   );
 }
@@ -562,7 +631,9 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: 16,
     paddingBottom: 32,
-    gap: 12,
+  },
+  separator: {
+    height: 12,
   },
   emptyState: {
     alignItems: 'center',
@@ -572,6 +643,21 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#94a3b8',
     marginTop: 12,
+  },
+  loadMoreButton: {
+    minHeight: 48,
+    marginTop: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    backgroundColor: '#eef2ff',
+  },
+  loadMoreText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#4338ca',
   },
   historyRow: {
     backgroundColor: '#fff',

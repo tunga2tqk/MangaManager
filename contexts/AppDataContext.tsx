@@ -16,6 +16,7 @@ import {
   type MoveResult,
 } from '@/utils/groupOps';
 import { buildRestoreList, parseImportJson, resolveRestoredHistory } from '@/utils/importOps';
+import { HISTORY_MAX, trimHistory } from '@/utils/historyOps';
 import type { ChangeSummary, PendingOp, SeriesChange, TouchedByDeferred } from '@/utils/opLog';
 import { makeBackupFileName } from '@/utils/exportFileName';
 import { classifySheetsResponse, interpretBackupResponse, isRestorePayloadOk } from '@/utils/sheetsResponse';
@@ -621,7 +622,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
             onPress: () => {
               setSeriesList(restore.list);
               clear();
-              setChangeHistory((prev) => resolveRestoredHistory(rawHistory, prev));
+              setChangeHistory((prev) => trimHistory(resolveRestoredHistory(rawHistory, prev), HISTORY_MAX, true));
               if (restoredGroups.length > 0) {
                 setAttributeGroups(restoredGroups);
               }

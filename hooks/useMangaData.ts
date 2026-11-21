@@ -38,6 +38,7 @@ import {
   type HistoryMode,
   type PendingOp,
 } from '@/utils/opLog';
+import { HISTORY_MAX, trimHistory } from '@/utils/historyOps';
 
 export interface ChangeHistoryEntry {
   timestamp: string;
@@ -105,7 +106,7 @@ export function useMangaData() {
 
         if (fileData?.seriesList && Array.isArray(fileData.seriesList) && fileData.seriesList.length > 0) {
           commitSeriesList(normalizeSeriesList(fileData.seriesList));
-          setChangeHistory(fileData.history || []);
+          setChangeHistory(trimHistory(fileData.history || [], HISTORY_MAX, true));
         } else {
           commitSeriesList(normalizeSeriesList([buildHexmanSeries(), ...INITIAL_SERIES]));
           setChangeHistory([]);
@@ -157,7 +158,7 @@ export function useMangaData() {
       action,
       details,
     };
-    setChangeHistory((prev) => [entry, ...prev]);
+    setChangeHistory((prev) => trimHistory([entry, ...prev], HISTORY_MAX, true));
   }, []);
 
   const commitSeriesList = useCallback(
