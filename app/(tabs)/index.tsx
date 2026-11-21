@@ -89,6 +89,7 @@ export default function HomeScreen() {
     beginSession,
     flushNow,
     sizeMultiplier,
+    createRequestCount,
   } = useAppData();
 
   // Ref giữ pendingOps/sessionOpCount mới nhất để BackHandler không dính closure cũ.
@@ -113,6 +114,7 @@ export default function HomeScreen() {
   const undoFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [undoFeedback, setUndoFeedback] = useState<string | null>(null);
   const exitLockRef = useRef(false);
+  const handledCreateRef = useRef(createRequestCount);
   const [exitRequested, setExitRequested] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -814,6 +816,19 @@ export default function HomeScreen() {
     setFormRemovedChildIds([]);
     setPickerMode(null);
   };
+
+  // Phản hồi yêu cầu tạo bộ từ nút "+" trên thanh tab (route giả "add").
+  useEffect(() => {
+    if (createRequestCount === handledCreateRef.current) return;
+    handledCreateRef.current = createRequestCount;
+    if (showCreateModal) return;
+    if (screen !== 'main') {
+      Alert.alert('', 'Hãy quay về danh sách chính để thêm bộ truyện.');
+      return;
+    }
+    resetCreateForm();
+    setShowCreateModal(true);
+  }, [createRequestCount]);
 
   // Chọn một bộ cha có sẵn trong nháp (so sánh theo parentId GỐC lúc mở modal).
   const handleSelectParent = (groupId: string) => {

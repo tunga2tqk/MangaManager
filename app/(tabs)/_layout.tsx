@@ -3,8 +3,11 @@ import { Tabs } from 'expo-router';
 import React from 'react';
 
 import { HapticTab } from '@/components/haptic-tab';
+import { useAppData } from '@/contexts/AppDataContext';
 
 export default function TabLayout() {
+  const { requestCreateSeries } = useAppData();
+
   return (
     <Tabs
       screenOptions={{
@@ -20,6 +23,21 @@ export default function TabLayout() {
           title: 'Trang chủ',
           tabBarIcon: ({ color }) => <Ionicons name="library-outline" size={24} color={color as string} />,
         }}
+      />
+      <Tabs.Screen
+        name="add"
+        options={{
+          title: 'Thêm bộ',
+          tabBarAccessibilityLabel: 'Thêm bộ truyện',
+          tabBarIcon: ({ focused }) => <Ionicons name="add-circle" size={30} color="#6366f1" />,
+        }}
+        listeners={({ navigation }) => ({
+          tabPress: (e) => {
+            e.preventDefault();
+            navigation.navigate('index');
+            requestCreateSeries();
+          },
+        })}
       />
       <Tabs.Screen
         name="history"

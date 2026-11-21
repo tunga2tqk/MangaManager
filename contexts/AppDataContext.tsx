@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { Alert, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -71,6 +71,8 @@ interface AppDataContextValue {
   isCyclic: (seriesId: string, newParentId: string) => boolean;
   sizeMultiplier: number;
   handleSizeChange: (value: number) => void;
+  createRequestCount: number;
+  requestCreateSeries: () => void;
   backupEndpoint: string;
   setBackupEndpoint: React.Dispatch<React.SetStateAction<string>>;
   lastBackupDate: string | null;
@@ -232,6 +234,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const [restoreStatus, setRestoreStatus] = useState<string | null>(null);
   const [restoreLoading, setRestoreLoading] = useState(false);
   const [hasSavedExportDir, setHasSavedExportDir] = useState(false);
+  const [createRequestCount, setCreateRequestCount] = useState(0);
+  const requestCreateSeries = useCallback(() => setCreateRequestCount((c) => c + 1), []);
 
   useEffect(() => {
     (async () => {
@@ -690,6 +694,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     isCyclic,
     sizeMultiplier,
     handleSizeChange,
+    createRequestCount,
+    requestCreateSeries,
     backupEndpoint,
     setBackupEndpoint,
     lastBackupDate,
