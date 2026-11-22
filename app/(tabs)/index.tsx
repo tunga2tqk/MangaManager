@@ -56,9 +56,6 @@ import type { ScrollViewInstance } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { styles } from '@/styles/homeStyles';
 
-// TEMP-PLUS-LOG
-const plusLog = (...a: unknown[]) => console.log('[TEMP-PLUS-LOG]', Date.now() % 100000, ...a);
-
 type Screen = 'main' | 'detail';
 
 const EMPTY_NUMBER_SET: ReadonlySet<number> = new Set<number>();
@@ -344,7 +341,6 @@ export default function HomeScreen() {
   };
 
   const handleDeleteSeries = (id: string) => {
-    plusLog('handleDeleteSeries', id, 'detailStack.length=', detailStack.length);
     const summary = getDeleteSummary(id, seriesList);
     if (!summary.found) return;
 
@@ -411,7 +407,6 @@ export default function HomeScreen() {
   };
 
   const goToMainScreen = useCallback(() => {
-    plusLog('goToMainScreen', 'screen=', screen, 'selectedId=', selectedId, new Error().stack?.split('\n').slice(0, 5));
     setScreen('main');
     setSelectedId(null);
     setDetailStack([]);
@@ -425,7 +420,6 @@ export default function HomeScreen() {
 
   // Mở chi tiết bắt đầu một ngăn xếp mới [id].
   const openDetail = (id: string) => {
-    plusLog('openDetail', id, 'detailStack.length=', detailStack.length);
     setDetailStack([id]);
     setSelectedId(id);
     setChapterFilter('all');
@@ -434,7 +428,6 @@ export default function HomeScreen() {
 
   // Đẩy thêm id vào ngăn xếp (đi sâu vào con / tổ tiên qua breadcrumb).
   const pushDetail = (id: string) => {
-    plusLog('pushDetail', id, 'detailStack.length=', detailStack.length);
     setDetailStack((prev) => [...prev, id]);
     setSelectedId(id);
     setChapterFilter('all');
@@ -443,7 +436,6 @@ export default function HomeScreen() {
 
   // Lấy ra một id khỏi ngăn xếp; bỏ qua id không còn tồn tại; hết thì về main.
   const handleDetailBack = useCallback(() => {
-    plusLog('handleDetailBack', 'detailStack.length=', detailStack.length);
     const rest = detailStack.slice(0, -1);
     let next = rest;
     while (next.length > 0 && !seriesList.some((s) => s.id === next[next.length - 1])) {
@@ -459,25 +451,17 @@ export default function HomeScreen() {
   }, [detailStack, seriesList, goToMainScreen]);
 
   useEffect(() => {
-    const unsubscribe = (navigation as any).addListener('tabPress', (e: any) => {
-      plusLog('index:tabPress fired', 'defaultPrevented=', e?.defaultPrevented, 'target=', e?.target);
+    const unsubscribe = (navigation as any).addListener('tabPress', () => {
       goToMainScreen();
     });
     return unsubscribe;
   }, [navigation, goToMainScreen]);
 
   useEffect(() => {
-    const unsubFocus = (navigation as any).addListener('focus', () => {
-      plusLog('focus', 'index:focus-listener');
+    const unsubscribe = (navigation as any).addListener('focus', () => {
       beginSession();
     });
-    const unsubBlur = (navigation as any).addListener('blur', () => {
-      plusLog('blur', 'index:focus-listener');
-    });
-    return () => {
-      unsubFocus();
-      unsubBlur();
-    };
+    return unsubscribe;
   }, [navigation, beginSession]);
 
   // Phản hồi nhỏ sau mỗi lần hoàn tác bằng nút Back (không dùng Alert).
@@ -572,10 +556,7 @@ export default function HomeScreen() {
   // Chỉ đăng ký khi Home đang được focus để không xử lý Back ngầm ở tab/màn khác.
   useFocusEffect(
     useCallback(() => {
-      plusLog('focus', 'useFocusEffect');
-      if (Platform.OS !== 'android') {
-        return () => plusLog('blur', 'useFocusEffect');
-      }
+      if (Platform.OS !== 'android') return;
 
       const onBackPress = () => {
         if (screen === 'detail') {
@@ -603,10 +584,7 @@ export default function HomeScreen() {
         return false; // allow default behavior (exit app)
       };
       const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
-      return () => {
-        plusLog('blur', 'useFocusEffect');
-        sub.remove();
-      };
+      return () => sub.remove();
     }, [screen, handleDetailBack, undo, showUndoFeedback, showPendingDialog, commit, discard]),
   );
 
@@ -836,34 +814,17 @@ export default function HomeScreen() {
 
   // Phản hồi yêu cầu tạo bộ từ nút "+" trên thanh tab (route giả "add").
   useEffect(() => {
-    plusLog(
-      'effect:createRequestCount',
-      'createRequestCount=', createRequestCount,
-      'handledCreateRef.current=', handledCreateRef.current,
-      'ctx.screen=', createCtxRef.current.screen,
-      'ctx.selectedSeries?.id=', createCtxRef.current.selectedSeries?.id,
-      'ctx.selectedSeries?.isGroup=', createCtxRef.current.selectedSeries?.isGroup,
-      'ctx.showCreateModal=', createCtxRef.current.showCreateModal,
-    );
-    if (createRequestCount === handledCreateRef.current) {
-      plusLog('effect:skip', 'đã xử lý rồi');
-      return;
-    }
+    if (createRequestCount === handledCreateRef.current) return;
     handledCreateRef.current = createRequestCount;
     const ctx = createCtxRef.current;
-    if (ctx.showCreateModal) {
-      plusLog('effect:skip', 'form đang mở');
-      return;
-    }
+    if (ctx.showCreateModal) return;
     if (ctx.screen === 'main') {
-      plusLog('effect:branch=main');
       resetCreateForm();
       setShowCreateModal(true);
       return;
     }
     const source = ctx.selectedSeries;
     const computed = source ? computeCreateParentId(source.id, ctx.seriesList) : null;
-    plusLog('effect:branch=detail', 'computed=', computed);
     if (!source || !computed || !computed.ok) {
       Alert.alert('', 'Không tìm thấy bộ đang mở. Hãy quay về danh sách chính để thêm bộ truyện.');
       return;
@@ -873,11 +834,6 @@ export default function HomeScreen() {
     setCreateRelation(computed.relation);
     setShowCreateModal(true);
   }, [createRequestCount]);
-
-  // TEMP-PLUS-LOG
-  useEffect(() => {
-    plusLog('state', 'screen=', screen, 'selectedId=', selectedId, 'showCreateModal=', showCreateModal);
-  }, [screen, selectedId, showCreateModal]);
 
   // Chọn một bộ cha có sẵn trong nháp (so sánh theo parentId GỐC lúc mở modal).
   const handleSelectParent = (groupId: string) => {

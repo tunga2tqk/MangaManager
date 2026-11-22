@@ -5,9 +5,6 @@ import React from 'react';
 import { HapticTab } from '@/components/haptic-tab';
 import { useAppData } from '@/contexts/AppDataContext';
 
-// TEMP-PLUS-LOG
-const plusLog = (...a: unknown[]) => console.log('[TEMP-PLUS-LOG]', Date.now() % 100000, ...a);
-
 export default function TabLayout() {
   const { requestCreateSeries } = useAppData();
 
@@ -36,12 +33,9 @@ export default function TabLayout() {
         }}
         listeners={({ navigation }) => ({
           tabPress: (e) => {
-            plusLog('add:tabPress');
             e.preventDefault();
             navigation.navigate('index');
-            plusLog('add:after-navigate');
             requestCreateSeries();
-            plusLog('add:after-request');
           },
         })}
       />
