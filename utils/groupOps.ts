@@ -320,9 +320,11 @@ export type CreateParentResult =
 /**
  * Tính parentId đích khi tạo bộ mới từ một bộ đang mở (nút "+" ở màn chi tiết):
  * - sourceId rỗng -> tạo ở gốc (relation 'root').
- * - bộ đang mở là bộ lớn (isGroup) -> tạo bộ con của chính nó (relation 'child').
- * - bộ đang mở là bộ thường -> tạo cùng cấp: parentId = parentId của nó;
- *   không có cha -> gốc (relation 'root'); có cha -> sibling.
+ * - bộ đang mở là BỘ CHỨA (isGroup === true, HOẶC có ít nhất một bộ trong list có
+ *   parentId === source.id) -> tạo bộ con của chính nó (relation 'child').
+ * - ngược lại (bộ lá) -> tạo cùng cấp: parentId = parentId của nó;
+ *   không có cha -> gốc (relation 'root'); có cha nhưng cha không có trong list ->
+ *   not-found; còn lại -> sibling.
  * Hàm thuần, không sửa list đầu vào.
  */
 export function computeCreateParentId(sourceId: string | null, list: MangaSeries[]): CreateParentResult {
@@ -331,7 +333,8 @@ export function computeCreateParentId(sourceId: string | null, list: MangaSeries
   const source = list.find((s) => s.id === sourceId);
   if (!source) return { ok: false, code: 'not-found', error: 'Không tìm thấy bộ đang mở.' };
 
-  if (source.isGroup === true) {
+  const isContainer = source.isGroup === true || getChildren(source.id, list).length > 0;
+  if (isContainer) {
     return { ok: true, parentId: source.id, relation: 'child' };
   }
 

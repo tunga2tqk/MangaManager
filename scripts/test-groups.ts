@@ -175,6 +175,63 @@ assert(emptyUnknown.ok === false && emptyUnknown.code === 'not-found', 'computeC
 assert('code' in createUnknown && 'error' in createUnknown, 'computeCreateParentId: not-found có code/error');
 assert(!('code' in createChildOfGroup) && !('error' in createChildOfGroup), 'computeCreateParentId: ok không có code/error');
 
+
+// --- Ca mới: bộ chứa theo quy tắc isGroup HOẶC có con trực tiếp ---
+
+// Bộ thường có tập riêng + 2 bộ nhỏ, isGroup false, cấp gốc (như Uggj) => child chính nó
+const uggj = makeSeries({ id: 'uggj', totalChapters: 58, chapters: [{ number: 1, status: 'owned' }] });
+const uggjChildA = makeSeries({ id: 'uggj-child-a', parentId: 'uggj' });
+const uggjChildB = makeSeries({ id: 'uggj-child-b', parentId: 'uggj' });
+const uggjList = [uggj, uggjChildA, uggjChildB];
+const createUggj = computeCreateParentId('uggj', uggjList);
+assert(createUggj.ok === true && createUggj.parentId === 'uggj' && createUggj.relation === 'child', 'computeCreateParentId: bộ thường có tập + 2 con (như Uggj) => child chính nó');
+
+// Bộ thường có con nhưng bản thân cũng là con của bộ khác (3 cấp) => child chính nó
+const lvlRoot = makeSeries({ id: 'lvl-root', isGroup: true });
+const lvlMid = makeSeries({ id: 'lvl-mid', parentId: 'lvl-root' });
+const lvlLeaf = makeSeries({ id: 'lvl-leaf', parentId: 'lvl-mid' });
+const lvlList = [lvlRoot, lvlMid, lvlLeaf];
+const createLvlMid = computeCreateParentId('lvl-mid', lvlList);
+assert(createLvlMid.ok === true && createLvlMid.parentId === 'lvl-mid' && createLvlMid.relation === 'child', 'computeCreateParentId: bộ thường có con và có cha (3 cấp) => child chính nó');
+
+// Bộ lá có cha (như Cfk) => sibling cha trực tiếp
+const leafChild = makeSeries({ id: 'leaf-child', parentId: 'leaf-parent' });
+const leafParent = makeSeries({ id: 'leaf-parent' });
+const leafList = [leafChild, leafParent];
+const createLeafChild = computeCreateParentId('leaf-child', leafList);
+assert(createLeafChild.ok === true && createLeafChild.parentId === 'leaf-parent' && createLeafChild.relation === 'sibling', 'computeCreateParentId: bộ lá có cha => sibling cha trực tiếp');
+
+// Bộ lá cấp gốc (như Độc lập) => root
+const independent = makeSeries({ id: 'independent' });
+const createIndependent = computeCreateParentId('independent', [independent]);
+assert(createIndependent.ok === true && createIndependent.parentId === null && createIndependent.relation === 'root', 'computeCreateParentId: bộ lá cấp gốc => root');
+
+// Bộ isGroup true nhưng không có con => vẫn child chính nó
+const emptyGroup = makeSeries({ id: 'empty-group', isGroup: true });
+const createEmptyGroup = computeCreateParentId('empty-group', [emptyGroup]);
+assert(createEmptyGroup.ok === true && createEmptyGroup.parentId === 'empty-group' && createEmptyGroup.relation === 'child', 'computeCreateParentId: bộ lớn không có con => vẫn child');
+
+// Bộ lá có cha nhưng cha không có trong list => not-found
+const orphanLeaf = makeSeries({ id: 'orphan-leaf', parentId: 'missing-parent' });
+const createOrphanLeaf = computeCreateParentId('orphan-leaf', [orphanLeaf]);
+assert(createOrphanLeaf.ok === false && createOrphanLeaf.code === 'not-found', 'computeCreateParentId: bộ lá cha không tồn tại => not-found');
+
+// Bộ thường có con giữa dữ liệu hỗn hợp nhiều bộ không liên quan => vẫn child đúng
+const mixedTarget = makeSeries({ id: 'mixed-target' });
+const mixedChild = makeSeries({ id: 'mixed-child', parentId: 'mixed-target' });
+const mixedNoiseA = makeSeries({ id: 'mixed-noise-a' });
+const mixedNoiseB = makeSeries({ id: 'mixed-noise-b', parentId: 'mixed-noise-a' });
+const mixedNoiseC = makeSeries({ id: 'mixed-noise-c', isGroup: true });
+const mixedList = [mixedNoiseA, mixedNoiseC, mixedTarget, mixedChild, mixedNoiseB];
+const createMixed = computeCreateParentId('mixed-target', mixedList);
+assert(createMixed.ok === true && createMixed.parentId === 'mixed-target' && createMixed.relation === 'child', 'computeCreateParentId: bộ thường có con giữa dữ liệu hỗn hợp => child đúng');
+
+// Không mutate list đầu vào (so sánh sâu trước/sau)
+const mutateList = [makeSeries({ id: 'mutate-target' }), makeSeries({ id: 'mutate-child', parentId: 'mutate-target' })];
+const mutateBefore = JSON.stringify(mutateList);
+computeCreateParentId('mutate-target', mutateList);
+assert(JSON.stringify(mutateList) === mutateBefore, 'computeCreateParentId: bộ thường có con không mutate list đầu vào');
+
 // computeMoveIntoGroup (đưa bộ bất kỳ loại vào bộ bất kỳ loại khác)
 const moveOk = computeMoveIntoGroup('doc-lap', 'doremon', tree);
 assert(moveOk.ok === true, 'move: đưa bộ gốc vào bộ chứa thành công');
