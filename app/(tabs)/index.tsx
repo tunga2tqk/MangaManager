@@ -77,32 +77,17 @@ export default function HomeScreen() {
     saveError,
     getSeriesList,
     record,
-    undo,
     commit,
     discard,
-    pendingOps,
     pendingDeferredNetChanges,
     pendingDeferredSummary,
     hasDeferredOps,
     pendingTouched,
-    sessionOpCount,
     beginSession,
     flushNow,
     sizeMultiplier,
     createRequestCount,
   } = useAppData();
-
-  // Ref giữ pendingOps/sessionOpCount mới nhất để BackHandler không dính closure cũ.
-  const pendingOpsRef = useRef(pendingOps);
-  pendingOpsRef.current = pendingOps;
-  const sessionOpCountRef = useRef(sessionOpCount);
-  sessionOpCountRef.current = sessionOpCount;
-  const hasDeferredOpsRef = useRef(hasDeferredOps);
-  hasDeferredOpsRef.current = hasDeferredOps;
-  const pendingDeferredSummaryRef = useRef(pendingDeferredSummary);
-  pendingDeferredSummaryRef.current = pendingDeferredSummary;
-  const pendingDeferredNetChangesRef = useRef(pendingDeferredNetChanges);
-  pendingDeferredNetChangesRef.current = pendingDeferredNetChanges;
 
   const [screen, setScreen] = useState<Screen>('main');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -111,8 +96,6 @@ export default function HomeScreen() {
   // Lưu vị trí cuộn của danh sách lưới chính để phục hồi khi đóng màn hình chi tiết
   const scrollOffsetRef = useRef(0);
   const gridScrollRef = useRef<ScrollViewInstance>(null);
-  const undoFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [undoFeedback, setUndoFeedback] = useState<string | null>(null);
   const exitLockRef = useRef(false);
   const handledCreateRef = useRef(createRequestCount);
   const [exitRequested, setExitRequested] = useState(false);
@@ -464,27 +447,6 @@ export default function HomeScreen() {
     return unsubscribe;
   }, [navigation, beginSession]);
 
-  // Phản hồi nhỏ sau mỗi lần hoàn tác bằng nút Back (không dùng Alert).
-  const showUndoFeedback = useCallback((label: string) => {
-    setUndoFeedback(`Đã hoàn tác: ${label}`);
-    if (undoFeedbackTimerRef.current) {
-      clearTimeout(undoFeedbackTimerRef.current);
-    }
-    undoFeedbackTimerRef.current = setTimeout(() => {
-      setUndoFeedback(null);
-      undoFeedbackTimerRef.current = null;
-    }, 1500);
-  }, []);
-
-  // Xóa timer phản hồi khi unmount.
-  useEffect(() => {
-    return () => {
-      if (undoFeedbackTimerRef.current) {
-        clearTimeout(undoFeedbackTimerRef.current);
-      }
-    };
-  }, []);
-
   // Nút thoát: nếu có thay đổi chưa chốt thì hỏi Lưu/Hủy, ngược lại thoát ngay.
   const requestExit = useCallback(() => {
     if (exitLockRef.current) return;
@@ -552,7 +514,7 @@ export default function HomeScreen() {
     void flushNow();
   }, [commit, flushNow]);
 
-  // Handle Android hardware back button: detail -> hoàn tác từng bước -> hỏi Lưu/Hủy -> thoát.
+  // Handle Android hardware back button: detail -> quay lại màn trước; màn main -> hệ thống thoát app (Back không đổi dữ liệu).
   // Chỉ đăng ký khi Home đang được focus để không xử lý Back ngầm ở tab/màn khác.
   useFocusEffect(
     useCallback(() => {
@@ -563,29 +525,11 @@ export default function HomeScreen() {
           handleDetailBack();
           return true;
         }
-        if (sessionOpCountRef.current > 0) {
-          const op = pendingOpsRef.current[pendingOpsRef.current.length - 1];
-          if (undo()) {
-            showUndoFeedback(op?.label ?? '');
-          }
-          return true;
-        }
-        if (hasDeferredOpsRef.current) {
-          const s = pendingDeferredSummaryRef.current;
-          showPendingDialog(
-            formatChangeList(pendingDeferredNetChangesRef.current, 10),
-            `+${s.added} / −${s.removed} / ~${s.modified}`,
-            () => commit(),
-            () => discard(),
-            true,
-          );
-          return true;
-        }
         return false; // allow default behavior (exit app)
       };
       const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
       return () => sub.remove();
-    }, [screen, handleDetailBack, undo, showUndoFeedback, showPendingDialog, commit, discard]),
+    }, [screen, handleDetailBack]),
   );
 
   // Sau khi commit/discard đã render (dataRef autosave đã mới), flush rồi mới thoát.
@@ -1294,7 +1238,7 @@ export default function HomeScreen() {
     const spName = sp?.name ?? 'tập đặc biệt';
     const statusLabel = sp?.status === 'owned' ? 'Đã có' : 'Chưa có';
     record(`Đổi trạng thái tập đặc biệt ${series.name} · ${spName} · ${statusLabel}`, nextList, {
-      history: false,
+      history: true,
     });
   };
 
@@ -1309,7 +1253,7 @@ export default function HomeScreen() {
     const chapter = nextSeries.chapters.find((c) => c.number === chapterNumber);
     const statusLabel = chapter?.status === 'owned' ? 'Đã có' : 'Chưa có';
     record(`Đổi trạng thái tập ${series.name} · Tập ${chapterNumber} · ${statusLabel}`, nextList, {
-      history: false,
+      history: true,
     });
   };
 
@@ -2322,13 +2266,6 @@ export default function HomeScreen() {
         onConfirm={handleCropConfirm}
       />
 
-      {undoFeedback && (
-        <View pointerEvents="none" style={styles.undoFeedbackWrap}>
-          <View style={styles.undoFeedbackBanner}>
-            <Text style={styles.undoFeedbackText}>{undoFeedback}</Text>
-          </View>
-        </View>
-      )}
     </SafeAreaView>
   );
 }
