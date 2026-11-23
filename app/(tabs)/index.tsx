@@ -17,7 +17,6 @@ import {
 import { useAppData } from '@/contexts/AppDataContext';
 import type { AttributeGroup, Chapter, ChapterStatus, MangaSeries } from '@/types';
 import { filterChaptersByTags, tagsMatch } from '@/utils/tags';
-import { formatChangeList } from '@/utils/opLog';
 import { toggleChapterStatus, toggleSpecialChapterStatus } from '@/utils/chapterOps';
 import { capMatches, findChapterMatches, normalizeQueryText, parseSearchQuery, REGULAR_SEARCH_CAP } from '@/utils/searchOps';
 import {
@@ -53,8 +52,8 @@ import {
   View,
 } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { styles } from '@/styles/homeStyles';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { PENDING_GOLD, styles } from '@/styles/homeStyles';
 
 type Screen = 'main' | 'detail';
 
@@ -63,7 +62,6 @@ const EMPTY_STRING_SET: ReadonlySet<string> = new Set<string>();
 
 export default function HomeScreen() {
   const navigation = useNavigation();
-  const insets = useSafeAreaInsets();
   const {
     seriesList,
     attributeGroups,
@@ -77,14 +75,15 @@ export default function HomeScreen() {
     saveError,
     getSeriesList,
     record,
-    commit,
-    discard,
-    pendingDeferredNetChanges,
-    pendingDeferredSummary,
-    hasDeferredOps,
     pendingTouched,
     beginSession,
     flushNow,
+    draftMode,
+    countDraft,
+    setDraftModeOn,
+    exitDraftApply,
+    exitDraftDiscard,
+    exitDraftIfEmpty,
     sizeMultiplier,
     createRequestCount,
   } = useAppData();
@@ -454,65 +453,54 @@ export default function HomeScreen() {
     setExitRequested(true);
   }, []);
 
-  // Dialog dùng chung "Thay đổi chưa chốt" (Lưu / Hủy thay đổi / Ở lại).
-  // - listLines: danh sách thay đổi đã format bằng formatChangeList.
-  // - summaryLine: dòng tóm tắt "+X / −Y / ~Z".
-  // - onSave/onDiscard: thao tác dữ liệu (commit/discard) do người gọi truyền vào.
-  // - exitAfter: true => sau Lưu/Hủy sẽ flush rồi thoát app.
-  const showPendingDialog = useCallback(
-    (
-      listLines: string[],
-      summaryLine: string,
-      onSave: () => void,
-      onDiscard: () => void,
-      exitAfter: boolean,
-    ) => {
-      Alert.alert(
-        'Thay đổi chưa chốt',
-        `${summaryLine}\n\n${listLines.join('\n')}`,
-        [
-          { text: 'Ở lại', style: 'cancel' },
-          {
-            text: 'Hủy thay đổi',
-            style: 'destructive',
-            onPress: () => {
-              onDiscard();
-              if (exitAfter) requestExit();
-            },
-          },
-          {
-            text: 'Lưu',
-            onPress: () => {
-              onSave();
-              if (exitAfter) requestExit();
-            },
-          },
-        ],
-        { cancelable: true, onDismiss: () => {} },
-      );
-    },
-    [requestExit],
-  );
+  // Bật/tắt nút Nháp (đặc tả 1-2): bật → draftMode; tắt khi nháp rỗng → tắt luôn;
+  // tắt khi còn nháp → hộp thoại Áp dụng / Xóa nháp / Hủy.
+  const handleToggleDraft = useCallback(() => {
+    if (!draftMode) {
+      setDraftModeOn();
+      return;
+    }
+    if (countDraft === 0) {
+      exitDraftIfEmpty();
+      return;
+    }
+    Alert.alert(
+      'Tắt chế độ Nháp',
+      `Còn ${countDraft} mục nháp chưa chốt. Bạn muốn làm gì?`,
+      [
+        { text: 'Áp dụng', onPress: () => exitDraftApply() },
+        { text: 'Xóa nháp', style: 'destructive', onPress: () => exitDraftDiscard() },
+        { text: 'Hủy', style: 'cancel' },
+      ],
+    );
+  }, [draftMode, countDraft, setDraftModeOn, exitDraftIfEmpty, exitDraftApply, exitDraftDiscard]);
 
-  // Mở dialog Lưu/Hủy/Ở lại cho các thay đổi chưa chốt (deferred) từ thanh Home.
-  const openPendingDialog = useCallback(
-    (exitAfter: boolean) => {
-      showPendingDialog(
-        formatChangeList(pendingDeferredNetChanges, 10),
-        `+${pendingDeferredSummary.added} / −${pendingDeferredSummary.removed} / ~${pendingDeferredSummary.modified}`,
-        () => commit(),
-        () => discard(),
-        exitAfter,
-      );
-    },
-    [pendingDeferredNetChanges, pendingDeferredSummary, showPendingDialog, commit, discard],
-  );
-
-  // Nút "Lưu" trên thanh: chốt deferred rồi flush ngay (không thoát app).
-  const handlePendingBarSave = useCallback(() => {
-    commit();
-    void flushNow();
-  }, [commit, flushNow]);
+  // Hộp thoại Back khi đang có nháp (đặc tả 5). Chạm ra ngoài = ở lại app.
+  const showExitDraftDialog = useCallback(() => {
+    Alert.alert(
+      'Đang ở chế độ Nháp',
+      `Còn ${countDraft} mục nháp chưa chốt. Bạn muốn thoát như thế nào?`,
+      [
+        { text: 'Giữ nháp & thoát', onPress: () => requestExit() },
+        {
+          text: 'Áp dụng & thoát',
+          onPress: () => {
+            exitDraftApply();
+            requestExit();
+          },
+        },
+        {
+          text: 'Xóa nháp & thoát',
+          style: 'destructive',
+          onPress: () => {
+            exitDraftDiscard();
+            requestExit();
+          },
+        },
+      ],
+      { cancelable: true, onDismiss: () => {} },
+    );
+  }, [countDraft, exitDraftApply, exitDraftDiscard, requestExit]);
 
   // Handle Android hardware back button: detail -> quay lại màn trước; màn main -> hệ thống thoát app (Back không đổi dữ liệu).
   // Chỉ đăng ký khi Home đang được focus để không xử lý Back ngầm ở tab/màn khác.
@@ -525,11 +513,15 @@ export default function HomeScreen() {
           handleDetailBack();
           return true;
         }
+        if (draftMode && countDraft > 0) {
+          showExitDraftDialog();
+          return true;
+        }
         return false; // allow default behavior (exit app)
       };
       const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
       return () => sub.remove();
-    }, [screen, handleDetailBack]),
+    }, [screen, handleDetailBack, draftMode, countDraft, showExitDraftDialog]),
   );
 
   // Sau khi commit/discard đã render (dataRef autosave đã mới), flush rồi mới thoát.
@@ -1556,16 +1548,19 @@ export default function HomeScreen() {
         </View>
 
         <Pressable
-          style={styles.draftButton}
-          onPress={() => Alert.alert('', 'Sẽ có sau')}
+          style={[
+            styles.draftButton,
+            draftMode && { backgroundColor: '#fef3c7', borderWidth: 1, borderColor: PENDING_GOLD },
+          ]}
+          onPress={handleToggleDraft}
           accessibilityLabel="Nháp">
-          <Ionicons name="create-outline" size={18} color="#6366f1" />
+          <Ionicons name="create-outline" size={18} color={draftMode ? '#b45309' : '#6366f1'} />
           <Text
-            style={styles.draftButtonText}
+            style={[styles.draftButtonText, draftMode && { color: '#b45309' }]}
             numberOfLines={1}
             adjustsFontSizeToFit
             minimumFontScale={0.7}>
-            Nháp
+            {draftMode ? `Nháp (${countDraft})` : 'Nháp'}
           </Text>
         </Pressable>
 
@@ -1642,9 +1637,6 @@ export default function HomeScreen() {
     </>
   );
 
-  const pendingDeferredCount =
-    pendingDeferredSummary.added + pendingDeferredSummary.removed + pendingDeferredSummary.modified;
-
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       {saveError && (
@@ -1673,29 +1665,6 @@ export default function HomeScreen() {
 
       <View style={styles.body}>
         {renderMainScreen()}
-        {screen === 'main' && hasDeferredOps && (
-          <View style={{ paddingBottom: insets.bottom }}>
-            <View style={styles.pendingBar}>
-              <Pressable style={styles.pendingBarTextWrap} onPress={() => openPendingDialog(false)}>
-                <Text style={styles.pendingBarText}>
-                  {pendingDeferredCount} thay đổi chưa chốt
-                </Text>
-              </Pressable>
-              <Pressable
-                style={styles.pendingBarSaveBtn}
-                onPress={handlePendingBarSave}
-                android_ripple={{ color: 'rgba(255,255,255,0.2)' }}>
-                <Text style={styles.pendingBarSaveText}>Lưu</Text>
-              </Pressable>
-              <Pressable
-                style={styles.pendingBarDiscardBtn}
-                onPress={() => openPendingDialog(false)}
-                android_ripple={{ color: 'rgba(255,255,255,0.2)' }}>
-                <Text style={styles.pendingBarDiscardText}>Hủy</Text>
-              </Pressable>
-            </View>
-          </View>
-        )}
         {selectedSeries ? (
           <View style={styles.detailOverlay}>
             <MangaDetailModal
