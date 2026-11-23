@@ -39,6 +39,15 @@ import {
   type PendingOp,
 } from '@/utils/opLog';
 import { HISTORY_MAX, trimHistory } from '@/utils/historyOps';
+import {
+  applyAll,
+  countDraft as countDraftItems,
+  EMPTY_DRAFT_GROUPS,
+  parseDraft,
+  revertAll,
+  serializeDraft,
+  type DraftGroupsState,
+} from '@/utils/draftOps';
 
 export interface ChangeHistoryEntry {
   timestamp: string;
@@ -85,6 +94,11 @@ export function useMangaData() {
   const [sessionBase, setSessionBase] = useState(0);
   const sessionBaseRef = useRef(0);
 
+  const [draftMode, setDraftMode] = useState(false);
+  const draftModeRef = useRef(false);
+  const [draftGroups, setDraftGroups] = useState<DraftGroupsState>(EMPTY_DRAFT_GROUPS);
+  const draftGroupsRef = useRef<DraftGroupsState>(EMPTY_DRAFT_GROUPS);
+
   // Load dữ liệu đã lưu khi mount
   useEffect(() => {
     (async () => {
@@ -93,6 +107,7 @@ export function useMangaData() {
           seriesList?: MangaSeries[];
           history?: ChangeHistoryEntry[];
           attributeGroups?: AttributeGroup[];
+          draft?: unknown;
         }>(DATA_FILE);
 
         // Nếu file chính không tồn tại hoặc đọc/parse lỗi, thử phục hồi từ file tạm (.tmp)
@@ -101,6 +116,7 @@ export function useMangaData() {
             seriesList?: MangaSeries[];
             history?: ChangeHistoryEntry[];
             attributeGroups?: AttributeGroup[];
+            draft?: unknown;
           }>(DATA_TMP_FILE);
         }
 
@@ -117,6 +133,17 @@ export function useMangaData() {
         } else {
           setAttributeGroups(INITIAL_ATTRIBUTE_GROUPS);
         }
+
+        // Khôi phục nháp (draftMode + nháp đã gộp + nhóm nháp) nếu có; file cũ → rỗng an toàn.
+        const parsedDraft = parseDraft(fileData?.draft);
+        pendingOpsRef.current = parsedDraft.ops;
+        setPendingOps(parsedDraft.ops);
+        draftModeRef.current = parsedDraft.draftMode;
+        setDraftMode(parsedDraft.draftMode);
+        draftGroupsRef.current = parsedDraft.groups;
+        setDraftGroups(parsedDraft.groups);
+        sessionBaseRef.current = parsedDraft.ops.length;
+        setSessionBase(parsedDraft.ops.length);
       } catch (e) {
         console.log('Failed to load data', e);
       } finally {
@@ -128,8 +155,13 @@ export function useMangaData() {
   // Tự động lưu (debounce 1 giây)
   // useMemo để timer chỉ restart khi dữ liệu thật sự thay đổi, không restart mỗi render
   const autoSaveData = useMemo(
-    () => ({ seriesList, history: changeHistory, attributeGroups }),
-    [seriesList, changeHistory, attributeGroups],
+    () => ({
+      seriesList,
+      history: changeHistory,
+      attributeGroups,
+      draft: serializeDraft({ draftMode, ops: pendingOps, groups: draftGroups }),
+    }),
+    [seriesList, changeHistory, attributeGroups, draftMode, pendingOps, draftGroups],
   );
 
   const { flush } = useAutoSave(
@@ -201,6 +233,10 @@ export function useMangaData() {
     () => pendingOps.some((op) => op.historyMode === 'deferred'),
     [pendingOps],
   );
+  const draftCount = useMemo(
+    () => countDraftItems(seriesList, pendingOps),
+    [seriesList, pendingOps],
+  );
   const sessionOpCount = Math.max(0, pendingOps.length - sessionBase);
 
   const record = useCallback(
@@ -216,7 +252,11 @@ export function useMangaData() {
     ): boolean => {
       const requestedMode: HistoryMode =
         opts?.history === 'none' ? 'none' : opts?.history === false ? 'deferred' : 'now';
-      const historyMode: HistoryMode = resolveHistoryMode(requestedMode, pendingOpsRef.current);
+      let historyMode: HistoryMode = resolveHistoryMode(requestedMode, pendingOpsRef.current);
+      // Chế độ nháp: mọi op không phải ảnh ('none') đều thành deferred (nháp), kể cả 'now'.
+      if (draftModeRef.current && historyMode !== 'none') {
+        historyMode = 'deferred';
+      }
 
       const cur = seriesListRef.current;
       if (after === cur) return false;
@@ -308,6 +348,56 @@ export function useMangaData() {
     setSessionBase(0);
   }, [commitPendingOps]);
 
+  const setDraftModeOn = useCallback(() => {
+    draftModeRef.current = true;
+    setDraftMode(true);
+    draftGroupsRef.current = EMPTY_DRAFT_GROUPS;
+    setDraftGroups(EMPTY_DRAFT_GROUPS);
+    void flushNow();
+  }, [flushNow]);
+
+  const exitDraftApply = useCallback(() => {
+    const ops = pendingOpsRef.current;
+    const deferred = ops.filter((op) => op.historyMode === 'deferred');
+    if (deferred.length > 0) {
+      const summary = summarizePendingOps(deferred);
+      addHistory('Đã áp dụng nháp', `+${summary.added} / −${summary.removed} / ~${summary.modified}`);
+    }
+    const result = applyAll(seriesListRef.current, ops, draftGroupsRef.current);
+    commitPendingOps(result.ops);
+    sessionBaseRef.current = 0;
+    setSessionBase(0);
+    draftModeRef.current = false;
+    setDraftMode(false);
+    draftGroupsRef.current = EMPTY_DRAFT_GROUPS;
+    setDraftGroups(EMPTY_DRAFT_GROUPS);
+    void flushNow();
+  }, [addHistory, applyAll, commitPendingOps, flushNow]);
+
+  const exitDraftDiscard = useCallback(() => {
+    const result = revertAll(seriesListRef.current, pendingOpsRef.current);
+    commitSeriesList(result.list);
+    commitPendingOps(result.ops);
+    sessionBaseRef.current = 0;
+    setSessionBase(0);
+    draftModeRef.current = false;
+    setDraftMode(false);
+    draftGroupsRef.current = EMPTY_DRAFT_GROUPS;
+    setDraftGroups(EMPTY_DRAFT_GROUPS);
+    void flushNow();
+  }, [revertAll, commitSeriesList, commitPendingOps, flushNow]);
+
+  const exitDraftIfEmpty = useCallback(() => {
+    if (!draftModeRef.current) return;
+    if (countDraftItems(seriesListRef.current, pendingOpsRef.current) === 0) {
+      draftModeRef.current = false;
+      setDraftMode(false);
+      draftGroupsRef.current = EMPTY_DRAFT_GROUPS;
+      setDraftGroups(EMPTY_DRAFT_GROUPS);
+      void flushNow();
+    }
+  }, [flushNow]);
+
   const beginSession = useCallback(() => {
     const ops = pendingOpsRef.current;
     if (!ops.some((op) => op.historyMode === 'deferred')) {
@@ -357,11 +447,14 @@ export function useMangaData() {
     );
   }, []);
 
-  const resetToSeed = useCallback(() => {
+  const resetToSeed = useCallback((): boolean => {
+    // Chế độ nháp: chặn đặt lại dữ liệu mẫu (không đổi dữ liệu).
+    if (draftModeRef.current) return false;
     commitSeriesList(normalizeSeriesList([buildHexmanSeries(), ...INITIAL_SERIES]));
     setChangeHistory([]);
     setAttributeGroups(INITIAL_ATTRIBUTE_GROUPS);
     clear();
+    return true;
   }, [clear, commitSeriesList]);
 
   const getGroups = useCallback(() => getGroupsPure(seriesList), [seriesList]);
@@ -485,6 +578,12 @@ export function useMangaData() {
     dataLoaded,
     saveError,
     flushNow,
+    draftMode,
+    countDraft: draftCount,
+    setDraftModeOn,
+    exitDraftApply,
+    exitDraftDiscard,
+    exitDraftIfEmpty,
     pendingOps,
     pendingSummary,
     pendingNetChanges,

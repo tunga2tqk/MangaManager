@@ -453,6 +453,17 @@ export function revertGroup(
   return { list: nextList, ops: nextOps, draggedSeriesIds: Array.from(dragged) };
 }
 
+/** Hoàn nguyên TOÀN BỘ nháp: đưa list về trước nháp, GIỮ ảnh hiện tại, bỏ mọi op deferred. */
+export function revertAll(
+  list: MangaSeries[],
+  ops: PendingOp[],
+): { list: MangaSeries[]; ops: PendingOp[] } {
+  return {
+    list: baseListOf(list, ops),
+    ops: ops.filter((op) => op.historyMode !== 'deferred'),
+  };
+}
+
 
 function revertPart(
   list: MangaSeries[],
@@ -613,6 +624,136 @@ export function applyAll(
     applied: deferred.map((op) => ({ ...op })),
     groups: { ...g, seriesToGroup: {} },
   };
+}
+
+
+// ---------- 6. Lưu bền nháp ----------
+
+/** Dữ liệu nháp để lưu/đọc cùng payload autosave. */
+export interface DraftPersistence {
+  draftMode: boolean;
+  /** Nháp đã gộp mỗi bộ thành một op (before = trước nháp, after = hiện tại). */
+  ops: PendingOp[];
+  groups: DraftGroupsState;
+}
+
+/** Kết quả đọc nháp từ file. droppedCount = số mục hỏng đã bỏ. */
+export interface ParsedDraft {
+  draftMode: boolean;
+  ops: PendingOp[];
+  groups: DraftGroupsState;
+  droppedCount: number;
+}
+
+/**
+ * Nén nháp để lưu gọn: gộp mọi thay đổi của một bộ thành một op duy nhất
+ * (before = trước nháp, after = hiện tại; historyMode 'deferred'; giữ `at` sớm nhất).
+ * Không mutate input.
+ */
+export function serializeDraft(state: DraftPersistence): DraftPersistence {
+  const deferred = draftOps(state.ops);
+  const net = netChanges(deferred);
+  const earliestAt = new Map<string, number>();
+  const earliestLabel = new Map<string, string>();
+  for (const op of deferred) {
+    for (const c of op.changes) {
+      const prev = earliestAt.get(c.id);
+      if (prev === undefined || op.at < prev) {
+        earliestAt.set(c.id, op.at);
+        earliestLabel.set(c.id, op.label);
+      }
+    }
+  }
+  const ops: PendingOp[] = net.map((c) => ({
+    id: 'draft-' + c.id,
+    label: earliestLabel.get(c.id) ?? 'Nháp',
+    at: earliestAt.get(c.id) ?? 0,
+    historyMode: 'deferred',
+    changes: [c],
+  }));
+  return { draftMode: state.draftMode, ops, groups: state.groups };
+}
+
+function isValidSeriesRef(v: unknown): v is MangaSeries | null {
+  if (v === null) return true;
+  if (typeof v !== 'object') return false;
+  return typeof (v as { id?: unknown }).id === 'string';
+}
+
+function isValidChange(c: unknown): c is SeriesChange {
+  if (typeof c !== 'object' || c === null) return false;
+  const x = c as { id?: unknown; before?: unknown; after?: unknown; indexBefore?: unknown };
+  if (typeof x.id !== 'string') return false;
+  if (!isValidSeriesRef(x.before)) return false;
+  if (!isValidSeriesRef(x.after)) return false;
+  if (x.indexBefore !== null && x.indexBefore !== undefined && typeof x.indexBefore !== 'number') {
+    return false;
+  }
+  return true;
+}
+
+function parseGroupsState(raw: unknown): DraftGroupsState {
+  if (typeof raw !== 'object' || raw === null) return EMPTY_DRAFT_GROUPS;
+  const g = raw as Partial<DraftGroupsState>;
+  if (g.mode !== 'none' && g.mode !== 'groups') return EMPTY_DRAFT_GROUPS;
+  if (!Array.isArray(g.groups)) return EMPTY_DRAFT_GROUPS;
+  if (!g.groups.every((x) => typeof x === 'object' && x !== null && typeof (x as DraftGroup).id === 'string')) {
+    return EMPTY_DRAFT_GROUPS;
+  }
+  const seriesToGroup: Record<string, string> = {};
+  if (g.seriesToGroup && typeof g.seriesToGroup === 'object' && !Array.isArray(g.seriesToGroup)) {
+    for (const [k, v] of Object.entries(g.seriesToGroup)) {
+      if (typeof v === 'string') seriesToGroup[k] = v;
+    }
+  }
+  const activeGroupId = typeof g.activeGroupId === 'string' ? g.activeGroupId : null;
+  return { mode: g.mode, groups: g.groups as DraftGroup[], seriesToGroup, activeGroupId };
+}
+
+/**
+ * Đọc nháp từ file: chịu được thiếu trường (file cũ), sai kiểu, rác.
+ * Bỏ từng thay đổi hỏng và đếm vào droppedCount. Không mutate input.
+ */
+export function parseDraft(raw: unknown): ParsedDraft {
+  if (typeof raw !== 'object' || raw === null) {
+    return { draftMode: false, ops: [], groups: EMPTY_DRAFT_GROUPS, droppedCount: 0 };
+  }
+  const obj = raw as { draftMode?: unknown; ops?: unknown; groups?: unknown };
+  const draftMode = obj.draftMode === true;
+  const groups = parseGroupsState(obj.groups);
+  const ops: PendingOp[] = [];
+  let droppedCount = 0;
+  if (Array.isArray(obj.ops)) {
+    for (const opRaw of obj.ops) {
+      if (typeof opRaw !== 'object' || opRaw === null) {
+        droppedCount += 1;
+        continue;
+      }
+      const op = opRaw as Partial<PendingOp>;
+      if (op.historyMode !== 'deferred') {
+        droppedCount += 1;
+        continue;
+      }
+      if (!Array.isArray(op.changes)) {
+        droppedCount += 1;
+        continue;
+      }
+      const changes: SeriesChange[] = [];
+      for (const c of op.changes) {
+        if (isValidChange(c)) changes.push(c);
+        else droppedCount += 1;
+      }
+      if (changes.length === 0) continue;
+      ops.push({
+        id: typeof op.id === 'string' ? op.id : 'draft-op',
+        label: typeof op.label === 'string' ? op.label : 'Nháp',
+        at: typeof op.at === 'number' ? op.at : 0,
+        historyMode: 'deferred',
+        changes,
+      });
+    }
+  }
+  return { draftMode, ops, groups, droppedCount };
 }
 
 

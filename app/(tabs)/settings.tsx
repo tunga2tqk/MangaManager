@@ -93,6 +93,7 @@ export default function SettingsScreen() {
     changeExportDirectory,
     hasSavedExportDir,
     resetToSeed,
+    draftMode,
   } = useAppData();
 
   const router = useRouter();
@@ -152,6 +153,10 @@ export default function SettingsScreen() {
     skipped: SkippedImportItem[] = [],
     generatedIds?: Set<string>,
   ) => {
+    if (draftMode) {
+      Alert.alert('Chế độ Nháp đang bật', 'Hãy tắt chế độ Nháp (Áp dụng hoặc Xóa nháp) trước.');
+      return;
+    }
     Alert.alert(
       'Chọn phương thức nhập',
       `Phát hiện ${importedList.length} bộ truyện từ file ${formatName}. Bạn muốn nhập dữ liệu này như thế nào?`,
@@ -492,6 +497,10 @@ export default function SettingsScreen() {
   };
 
   const handleResetToSeed = () => {
+    if (draftMode) {
+      Alert.alert('Chế độ Nháp đang bật', 'Hãy tắt chế độ Nháp (Áp dụng hoặc Xóa nháp) trước.');
+      return;
+    }
     Alert.alert(
       'Khôi phục dữ liệu mẫu',
       `Thao tác này sẽ thay thế dữ liệu hiện tại bằng ${INITIAL_SERIES.length + 1} bộ truyện mẫu (gồm Hexman 9x). Tiếp tục?`,

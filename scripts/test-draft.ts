@@ -24,14 +24,17 @@ import {
   mergeGroups,
   mergeGroupsState,
   moveSeriesToGroup,
+  parseDraft,
   relabelGroups,
   removeGroupAndRevert,
   removeGroupState,
+  revertAll,
   revertChapter,
   revertGroup,
   revertSeries,
   revertSeriesInfo,
   revertSpecialChapter,
+  serializeDraft,
   seriesComponent,
   validateGroups,
   type DraftGroupsState,
@@ -686,6 +689,133 @@ function runRandomGroupRevert(seed: number, rounds: number): boolean {
 }
 
 assert(runRandomGroupRevert(999, 80), 'ngẫu nhiên: hoàn nguyên từng nhóm theo thứ tự ngẫu nhiên => list == trước nháp');
+
+
+// ---------- 7. revertAll + lưu bền nháp (serializeDraft/parseDraft) ----------
+
+// revertAll giữ ảnh hiện tại (không kéo ảnh về cũ).
+const imgBase = makeSeries({ id: 'img-a', name: 'A', totalChapters: 1, chapters: [ch(1)] });
+const imgAfterName = makeSeries({
+  id: 'img-a',
+  name: 'A đổi',
+  totalChapters: 1,
+  chapters: [ch(1)],
+  coverImageUri: 'img-new',
+  galleryImageUris: ['g1'],
+});
+const imgOps = [opBetween('op-img', 'đổi tên', [imgBase], [imgAfterName], 'deferred')];
+const imgReverted = revertAll([imgAfterName], imgOps);
+assert(
+  imgReverted.list[0].name === 'A' &&
+    imgReverted.list[0].coverImageUri === 'img-new' &&
+    (imgReverted.list[0].galleryImageUris ?? []).length === 1,
+  'revertAll: giữ ảnh hiện tại (không kéo ảnh về cũ)',
+);
+assert(imgReverted.ops.length === 0, 'revertAll: bỏ mọi op deferred sau hoàn nguyên');
+
+// revertAll đưa list về trước nháp (tạo mới + sửa + xóa + cha-con).
+const raBase: MangaSeries[] = [
+  makeSeries({ id: 'ra-p', name: 'P', totalChapters: 1, chapters: [ch(1)] }),
+  makeSeries({ id: 'ra-c', name: 'C', parentId: 'ra-p', totalChapters: 1, chapters: [ch(1)] }),
+  makeSeries({ id: 'ra-del', name: 'D', totalChapters: 1, chapters: [ch(1)] }),
+];
+const raAfter: MangaSeries[] = [
+  makeSeries({ id: 'ra-p', name: 'P đổi', totalChapters: 1, chapters: [ch(1)] }),
+  makeSeries({ id: 'ra-c', name: 'C', parentId: 'ra-p', totalChapters: 1, chapters: [ch(1)] }),
+  makeSeries({ id: 'ra-new', name: 'Mới', parentId: 'ra-p', totalChapters: 1, chapters: [ch(1)] }),
+];
+const raOps = [opBetween('ra-op', 'nhiều thay đổi', raBase, raAfter, 'deferred')];
+const raReverted = revertAll(raAfter, raOps);
+assert(sameContent(raReverted.list, raBase), 'revertAll: đưa list về trước nháp (tạo/sửa/xóa, cha-con)');
+assert(raReverted.ops.length === 0, 'revertAll: nháp rỗng sau hoàn nguyên toàn bộ');
+
+// revertAll khi nháp rỗng là no-op.
+const noDraftList = [makeSeries({ id: 'nd', name: 'N', totalChapters: 0, chapters: [] })];
+const noDraftReverted = revertAll(noDraftList, []);
+assert(sameList(noDraftReverted.list, noDraftList), 'revertAll: nháp rỗng là no-op');
+assert(noDraftReverted.ops.length === 0, 'revertAll: nháp rỗng trả ops []');
+
+// serializeDraft gộp nhiều op cùng bộ thành 1 op, giữ at sớm nhất.
+const scBase = makeSeries({ id: 'sc-a', name: 'A', totalChapters: 2, chapters: [ch(1), ch(2)] });
+const scMid = makeSeries({ id: 'sc-a', name: 'A2', totalChapters: 2, chapters: [ch(1), ch(2)] });
+const scAfter = makeSeries({ id: 'sc-a', name: 'A2', totalChapters: 2, chapters: [ch(1, 'owned'), ch(2)] });
+const scOps = [
+  mkOp('sc-1', 'đổi tên', diffSeriesLists([scBase], [scMid]), 'deferred'),
+  mkOp('sc-2', 'đổi tập', diffSeriesLists([scMid], [scAfter]), 'deferred'),
+];
+scOps[0].at = 1000;
+scOps[1].at = 2000;
+const scSerialized = serializeDraft({ draftMode: true, ops: scOps, groups: EMPTY_DRAFT_GROUPS });
+assert(scSerialized.ops.length === 1, 'serializeDraft: gộp nhiều op cùng bộ thành 1 op');
+assert(scSerialized.ops[0].at === 1000, 'serializeDraft: giữ at sớm nhất');
+assert(scSerialized.ops[0].changes.length === 1, 'serializeDraft: 1 change duy nhất cho bộ');
+
+// serialize→parse khứ hồi giữ nguyên net.
+const spParsed = parseDraft(scSerialized);
+assert(spParsed.draftMode === true, 'serialize→parse: giữ draftMode');
+assert(spParsed.droppedCount === 0, 'serialize→parse: không mục hỏng');
+assert(
+  JSON.stringify(netChanges(scOps.filter((o) => o.historyMode === 'deferred'))) ===
+    JSON.stringify(netChanges(spParsed.ops)),
+  'serialize→parse: khứ hồi giữ nguyên net',
+);
+
+// file cũ không có trường nháp → tắt, rỗng.
+const oldParsed = parseDraft(undefined);
+assert(oldParsed.draftMode === false && oldParsed.ops.length === 0, 'parseDraft: file cũ không có trường nháp → tắt, rỗng');
+const nullParsed = parseDraft(null);
+assert(nullParsed.draftMode === false && nullParsed.ops.length === 0, 'parseDraft: null → tắt, rỗng');
+
+// rác / sai kiểu → trạng thái rỗng an toàn.
+const garbageParsed = parseDraft('rác');
+assert(garbageParsed.draftMode === false && garbageParsed.ops.length === 0, 'parseDraft: rác (string) → rỗng an toàn');
+const wrongTypeParsed = parseDraft({ draftMode: 'yes', ops: 'nope', groups: 42 });
+assert(wrongTypeParsed.draftMode === false && wrongTypeParsed.ops.length === 0, 'parseDraft: sai kiểu → rỗng an toàn');
+
+// thay đổi hỏng bị bỏ riêng, đếm droppedCount.
+const brokenOps = [
+  {
+    id: 'b1',
+    label: 'ok',
+    at: 1,
+    historyMode: 'deferred',
+    changes: [
+      {
+        id: 'ok-1',
+        before: makeSeries({ id: 'ok-1', name: 'O' }),
+        after: makeSeries({ id: 'ok-1', name: 'O2' }),
+        indexBefore: 0,
+      },
+      { id: 'bad-1', before: 'x', after: null, indexBefore: null },
+      { id: 123, before: null, after: null, indexBefore: null },
+    ],
+  },
+  { id: 'b2', label: 'bad-mode', at: 2, historyMode: 'now', changes: [] },
+  { id: 'b3', label: 'no-changes', at: 3, historyMode: 'deferred' },
+];
+const brokenParsed = parseDraft({ draftMode: true, ops: brokenOps, groups: undefined });
+assert(brokenParsed.draftMode === true, 'parseDraft: giữ draftMode khi có op hợp lệ');
+assert(brokenParsed.ops.length === 1, 'parseDraft: giữ đúng op hợp lệ');
+assert(brokenParsed.ops[0].changes.length === 1 && brokenParsed.ops[0].changes[0].id === 'ok-1', 'parseDraft: giữ đúng change hợp lệ');
+assert(brokenParsed.droppedCount === 4, 'parseDraft: đếm đúng số mục hỏng bị bỏ');
+
+// deepFreeze mọi tham số → không mutate (nếu mutate sẽ throw TypeError trong strict mode).
+const frzListAfter = deepFreeze([
+  makeSeries({ id: 'frz', name: 'F2', totalChapters: 1, chapters: [ch(1)] }),
+]);
+const frzOps = deepFreeze([
+  opBetween('frz-op', 'đổi tên', [makeSeries({ id: 'frz', name: 'F', totalChapters: 1, chapters: [ch(1)] })], frzListAfter, 'deferred'),
+]);
+const frzState = deepFreeze({ draftMode: true, ops: frzOps, groups: EMPTY_DRAFT_GROUPS });
+let frzThrew = false;
+try {
+  revertAll(frzListAfter, frzOps);
+  serializeDraft(frzState);
+  parseDraft(frzState);
+} catch {
+  frzThrew = true;
+}
+assert(!frzThrew, 'deepFreeze: revertAll/serializeDraft/parseDraft không mutate input');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

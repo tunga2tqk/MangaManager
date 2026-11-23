@@ -48,6 +48,12 @@ interface AppDataContextValue {
   pendingTouched: TouchedByDeferred;
   hasDeferredOps: boolean;
   sessionOpCount: number;
+  draftMode: boolean;
+  countDraft: number;
+  setDraftModeOn: () => void;
+  exitDraftApply: () => void;
+  exitDraftDiscard: () => void;
+  exitDraftIfEmpty: () => void;
   flushNow: () => Promise<void>;
   getSeriesList: () => MangaSeries[];
   beginSession: () => void;
@@ -57,7 +63,7 @@ interface AppDataContextValue {
   commit: (historyLabel?: string) => void;
   discard: () => boolean;
   clear: () => void;
-  resetToSeed: () => void;
+  resetToSeed: () => boolean;
   getGroups: () => MangaSeries[];
   getChildren: (parentId: string) => MangaSeries[];
   getDescendants: (parentId: string) => MangaSeries[];
@@ -214,6 +220,12 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     pendingTouched,
     hasDeferredOps,
     sessionOpCount,
+    draftMode,
+    countDraft,
+    setDraftModeOn,
+    exitDraftApply,
+    exitDraftDiscard,
+    exitDraftIfEmpty,
     flushNow,
     getSeriesList,
     beginSession,
@@ -520,6 +532,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   }, [dataLoaded, backupEndpoint, lastBackupDate]);
 
   const restoreFromGoogleSheets = async () => {
+    // Chế độ nháp: chặn khôi phục từ Google Sheets (không đổi dữ liệu).
+    if (draftMode) {
+      Alert.alert('Chế độ Nháp đang bật', 'Hãy tắt chế độ Nháp (Áp dụng hoặc Xóa nháp) trước.');
+      return;
+    }
     const endpoint = backupEndpoint.trim();
     if (!endpoint) {
       setRestoreStatus('Vui lòng nhập URL Google Apps Script.');
@@ -683,6 +700,12 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     pendingTouched,
     hasDeferredOps,
     sessionOpCount,
+    draftMode,
+    countDraft,
+    setDraftModeOn,
+    exitDraftApply,
+    exitDraftDiscard,
+    exitDraftIfEmpty,
     flushNow,
     getSeriesList,
     beginSession,
