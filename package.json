@@ -11,6 +11,7 @@
     "lint": "expo lint",
     "test:groups": "tsx scripts/test-groups.ts",
     "test:compact": "tsx scripts/test-compact.ts",
+    "test:draft": "tsx scripts/test-draft.ts",
     "test:log": "tsx scripts/test-log.ts",
     "test:search": "tsx scripts/test-search.ts",
     "test:export": "tsx scripts/test-export.ts",

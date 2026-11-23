@@ -1,0 +1,620 @@
+import type { Chapter, MangaSeries, SpecialChapter } from '@/types';
+import {
+  applyInverseChanges,
+  changedChapterNumbers,
+  changedSpecialChapterIds,
+  diffSeriesLists,
+  netChanges,
+  type PendingOp,
+  type SeriesChange,
+} from '@/utils/opLog';
+
+/**
+ * Logic THUẦN cho chế độ nháp + chia nhóm nháp.
+ * Không import React/RN/expo, chạy được bằng tsx. Mọi hàm đều thuần: không sửa đối số đầu vào.
+ *
+ * Mô hình (A): seriesList ĐÃ chứa thay đổi nháp (record() áp dụng ngay). "Nháp" = các
+ * PendingOp có historyMode === 'deferred' chưa được chốt. Op 'now'/'none' KHÔNG thuộc nháp.
+ * Ảnh (historyMode 'none') không bao giờ là mục nháp.
+ *
+ * Khóa tập thật: tập thường dùng `number`, tập đặc biệt dùng `id` (string). "Bản trùng"
+ * của một tập chỉ là trường `count` (> 1) chứ KHÔNG phải khóa riêng.
+ *
+ * Trường ảnh của bộ: coverImageUri, galleryImageUris (chỉ ở MangaSeries).
+ * Thông tin cấp bộ (không phải ảnh, không phải danh sách tập): name, tags, totalChapters,
+ * parentId, isGroup.
+ */
+
+export const MAX_DRAFT_GROUPS = 5;
+/** Key đại diện cho phần "chưa xếp nhóm" trong kết quả countDraftByGroup. */
+export const DRAFT_UNASSIGNED_GROUP_ID = '';
+
+export interface DraftGroup {
+  id: string;
+}
+
+export interface DraftGroupsState {
+  mode: 'none' | 'groups'; // none = không chia nhóm
+  groups: DraftGroup[]; // thứ tự = nhãn I..V; KHÔNG lưu seriesIds ở đây
+  seriesToGroup: Record<string, string>; // NGUỒN CHÂN LÝ DUY NHẤT: seriesId -> groupId
+  activeGroupId: string | null;
+}
+
+export type DraftItem =
+  | { kind: 'series-created'; seriesId: string }
+  | { kind: 'series-deleted'; seriesId: string }
+  | { kind: 'series-info'; seriesId: string }
+  | { kind: 'chapter'; seriesId: string; key: number }
+  | { kind: 'special-chapter'; seriesId: string; key: string };
+
+export interface GroupViolation {
+  component: string[];
+  groups: string[];
+}
+
+export const EMPTY_DRAFT_GROUPS: DraftGroupsState = {
+  mode: 'none',
+  groups: [],
+  seriesToGroup: {},
+  activeGroupId: null,
+};
+
+// ---------- Tiện ích nội bộ ----------
+
+const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
+
+function draftOps(ops: PendingOp[]): PendingOp[] {
+  return ops.filter((op) => op.historyMode === 'deferred');
+}
+
+/** Giữ trường ảnh của source lên bản sao của s (không mutate). */
+function withImages(s: MangaSeries, src: MangaSeries): MangaSeries {
+  const next: MangaSeries = { ...s };
+  if (src.coverImageUri !== undefined) next.coverImageUri = src.coverImageUri;
+  else delete next.coverImageUri;
+  if (src.galleryImageUris !== undefined) next.galleryImageUris = src.galleryImageUris;
+  else delete next.galleryImageUris;
+  return next;
+}
+
+/** Giữ ảnh hiện tại của source cho mọi bộ trong target. */
+function preserveImages(target: MangaSeries[], source: MangaSeries[]): MangaSeries[] {
+  const byId = new Map(source.map((s) => [s.id, s] as const));
+  return target.map((s) => {
+    const src = byId.get(s.id);
+    return src ? withImages(s, src) : s;
+  });
+}
+
+/** Thông tin cấp bộ có đổi ròng giữa before/after không. */
+function infoChanged(before: MangaSeries, after: MangaSeries): boolean {
+  return (
+    before.name !== after.name ||
+    before.totalChapters !== after.totalChapters ||
+    JSON.stringify(before.tags ?? null) !== JSON.stringify(after.tags ?? null) ||
+    (before.parentId ?? null) !== (after.parentId ?? null) ||
+    (before.isGroup === true) !== (after.isGroup === true)
+  );
+}
+
+type RevertSpec =
+  | { kind: 'series'; seriesId: string }
+  | { kind: 'info'; seriesId: string }
+  | { kind: 'chapter'; seriesId: string; key: number }
+  | { kind: 'special'; seriesId: string; key: string };
+
+/** Đưa riêng một tập thường về trước nháp (thêm mới => xóa; sửa => thay; bị xóa => chèn lại đúng chỗ). */
+function revertChapterList(current: Chapter[], before: Chapter[], key: number): Chapter[] {
+  const beforeCh = before.find((x) => x.number === key);
+  const curIdx = current.findIndex((x) => x.number === key);
+  if (beforeCh === undefined) {
+    return current.filter((x) => x.number !== key);
+  }
+  if (curIdx >= 0) {
+    return current.map((x) => (x.number === key ? beforeCh : x));
+  }
+  const beforeIdx = before.findIndex((x) => x.number === key);
+  let pos = 0;
+  for (let i = 0; i < beforeIdx; i++) {
+    if (current.some((x) => x.number === before[i].number)) pos++;
+  }
+  return [...current.slice(0, pos), beforeCh, ...current.slice(pos)];
+}
+
+/** Đưa riêng một tập đặc biệt về trước nháp. */
+function revertSpecialList(current: SpecialChapter[], before: SpecialChapter[], key: string): SpecialChapter[] {
+  const beforeCh = before.find((x) => x.id === key);
+  const curIdx = current.findIndex((x) => x.id === key);
+  if (beforeCh === undefined) {
+    return current.filter((x) => x.id !== key);
+  }
+  if (curIdx >= 0) {
+    return current.map((x) => (x.id === key ? beforeCh : x));
+  }
+  const beforeIdx = before.findIndex((x) => x.id === key);
+  let pos = 0;
+  for (let i = 0; i < beforeIdx; i++) {
+    if (current.some((x) => x.id === before[i].id)) pos++;
+  }
+  return [...current.slice(0, pos), beforeCh, ...current.slice(pos)];
+}
+
+// ---------- 1. Đếm mục nháp ----------
+
+export function getDraftOps(ops: PendingOp[]): PendingOp[] {
+  return ops.filter((op) => op.historyMode === 'deferred');
+}
+
+export function listDraftItems(list: MangaSeries[], ops: PendingOp[]): DraftItem[] {
+  const net = netChanges(draftOps(ops));
+  const byId = new Map(net.map((c) => [c.id, c] as const));
+
+  // Thứ tự: theo thứ tự bộ trong list hiện tại, rồi bộ đã bị xóa theo indexBefore.
+  const orderedIds: string[] = [];
+  const seen = new Set<string>();
+  for (const s of list) {
+    if (byId.has(s.id) && !seen.has(s.id)) {
+      seen.add(s.id);
+      orderedIds.push(s.id);
+    }
+  }
+  const deleted = net
+    .filter((c) => c.after === null && !seen.has(c.id))
+    .sort((a, b) => (a.indexBefore ?? 0) - (b.indexBefore ?? 0));
+  for (const c of deleted) {
+    seen.add(c.id);
+    orderedIds.push(c.id);
+  }
+
+  const items: DraftItem[] = [];
+  for (const id of orderedIds) {
+    const c = byId.get(id)!;
+    if (c.before === null) {
+      items.push({ kind: 'series-created', seriesId: id });
+      continue;
+    }
+    if (c.after === null) {
+      items.push({ kind: 'series-deleted', seriesId: id });
+      continue;
+    }
+    if (infoChanged(c.before, c.after)) {
+      items.push({ kind: 'series-info', seriesId: id });
+    }
+    const numbers = Array.from(changedChapterNumbers(c)).sort((a, b) => a - b);
+    for (const n of numbers) items.push({ kind: 'chapter', seriesId: id, key: n });
+    const specialIds = Array.from(changedSpecialChapterIds(c)).sort();
+    for (const sid of specialIds) items.push({ kind: 'special-chapter', seriesId: id, key: sid });
+  }
+  return items;
+}
+
+export function countDraft(list: MangaSeries[], ops: PendingOp[]): number {
+  return listDraftItems(list, ops).length;
+}
+
+export function countDraftByGroup(
+  list: MangaSeries[],
+  ops: PendingOp[],
+  g: DraftGroupsState,
+): Record<string, number> {
+  const items = listDraftItems(list, ops);
+  const counts: Record<string, number> = {};
+  for (const item of items) {
+    const gid = g.seriesToGroup[item.seriesId] ?? DRAFT_UNASSIGNED_GROUP_ID;
+    counts[gid] = (counts[gid] ?? 0) + 1;
+  }
+  return counts;
+}
+
+// ---------- 2. Nhóm ----------
+
+export function getGroupLabel(g: DraftGroupsState, groupId: string): string | null {
+  const idx = g.groups.findIndex((x) => x.id === groupId);
+  return idx >= 0 && idx < ROMAN.length ? ROMAN[idx] : null;
+}
+
+export function addGroup(g: DraftGroupsState, newId: string): DraftGroupsState {
+  if (g.mode === 'none') {
+    // Thêm nhóm đầu tiên từ 'none': tạo 2 nhóm I, II; dồn mọi seriesToGroup hiện có vào nhóm I.
+    const secondId = newId + '-2';
+    const seriesToGroup: Record<string, string> = {};
+    for (const key of Object.keys(g.seriesToGroup)) seriesToGroup[key] = newId;
+    return {
+      mode: 'groups',
+      groups: [{ id: newId }, { id: secondId }],
+      seriesToGroup,
+      activeGroupId: newId,
+    };
+  }
+  if (g.groups.length >= MAX_DRAFT_GROUPS) return g;
+  return {
+    ...g,
+    groups: [...g.groups, { id: newId }],
+    seriesToGroup: { ...g.seriesToGroup },
+    activeGroupId: newId,
+  };
+}
+
+export function removeGroupState(g: DraftGroupsState, groupId: string): DraftGroupsState {
+  if (!g.groups.some((x) => x.id === groupId)) return g;
+  const groups = g.groups.filter((x) => x.id !== groupId);
+  const seriesToGroup: Record<string, string> = {};
+  for (const [sid, gid] of Object.entries(g.seriesToGroup)) {
+    if (gid !== groupId) seriesToGroup[sid] = gid;
+  }
+  if (groups.length <= 1) {
+    return { mode: 'none', groups: [], seriesToGroup: {}, activeGroupId: null };
+  }
+  return {
+    ...g,
+    groups,
+    seriesToGroup,
+    activeGroupId: g.activeGroupId === groupId ? groups[0].id : g.activeGroupId,
+  };
+}
+
+export function mergeGroupsState(g: DraftGroupsState, fromId: string, toId: string): DraftGroupsState {
+  if (fromId === toId) return g;
+  if (!g.groups.some((x) => x.id === fromId) || !g.groups.some((x) => x.id === toId)) return g;
+  const seriesToGroup: Record<string, string> = {};
+  for (const [sid, gid] of Object.entries(g.seriesToGroup)) {
+    seriesToGroup[sid] = gid === fromId ? toId : gid;
+  }
+  const groups = g.groups.filter((x) => x.id !== fromId);
+  if (groups.length <= 1) {
+    return { mode: 'none', groups: [], seriesToGroup: {}, activeGroupId: null };
+  }
+  return {
+    ...g,
+    groups,
+    seriesToGroup,
+    activeGroupId: g.activeGroupId === fromId ? toId : g.activeGroupId,
+  };
+}
+
+export function relabelGroups(g: DraftGroupsState): DraftGroupsState {
+  if (g.mode === 'none') return g;
+  const validIds = new Set(g.groups.map((x) => x.id));
+  const seriesToGroup: Record<string, string> = {};
+  for (const [sid, gid] of Object.entries(g.seriesToGroup)) {
+    if (validIds.has(gid)) seriesToGroup[sid] = gid;
+  }
+  if (g.groups.length <= 1) {
+    return { mode: 'none', groups: [], seriesToGroup: {}, activeGroupId: null };
+  }
+  return { ...g, seriesToGroup };
+}
+
+// ---------- 3. Cụm cha-con ----------
+
+export function seriesComponent(list: MangaSeries[], ops: PendingOp[], seriesId: string): string[] {
+  const draftIds = new Set(netChanges(draftOps(ops)).map((c) => c.id));
+  if (!draftIds.has(seriesId)) return [];
+
+  const base = baseListOf(list, ops);
+  const adj = new Map<string, Set<string>>();
+  const addEdge = (parentId: string, childId: string) => {
+    if (!draftIds.has(parentId) || !draftIds.has(childId)) return;
+    if (!adj.has(parentId)) adj.set(parentId, new Set());
+    if (!adj.has(childId)) adj.set(childId, new Set());
+    adj.get(parentId)!.add(childId);
+    adj.get(childId)!.add(parentId);
+  };
+  // Xét quan hệ cha-con ở CẢ trước nháp lẫn hiện tại (chuyển cha, tạo cha mới, cha xóa kéo con lên).
+  for (const s of base) if (s.parentId) addEdge(s.parentId, s.id);
+  for (const s of list) if (s.parentId) addEdge(s.parentId, s.id);
+
+  const result: string[] = [];
+  const seen = new Set<string>();
+  const stack = [seriesId];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+    for (const n of adj.get(id) ?? []) stack.push(n);
+  }
+  return result.sort();
+}
+
+export function assignSeriesToGroup(
+  list: MangaSeries[],
+  ops: PendingOp[],
+  g: DraftGroupsState,
+  seriesId: string,
+): DraftGroupsState {
+  if (g.mode !== 'groups') return g;
+  const comp = seriesComponent(list, ops, seriesId);
+  const ids = comp.length > 0 ? comp : [seriesId];
+
+  let targetGroup: string | null = null;
+  for (const id of ids) {
+    const gid = g.seriesToGroup[id];
+    if (gid) {
+      targetGroup = gid;
+      break;
+    }
+  }
+  if (!targetGroup) {
+    if (g.activeGroupId && g.groups.some((x) => x.id === g.activeGroupId)) targetGroup = g.activeGroupId;
+    else return g;
+  }
+  const seriesToGroup = { ...g.seriesToGroup };
+  for (const id of ids) seriesToGroup[id] = targetGroup;
+  return { ...g, seriesToGroup };
+}
+
+export function moveSeriesToGroup(
+  list: MangaSeries[],
+  ops: PendingOp[],
+  g: DraftGroupsState,
+  seriesId: string,
+  toGroupId: string,
+): DraftGroupsState {
+  if (g.mode !== 'groups') return g;
+  if (!g.groups.some((x) => x.id === toGroupId)) return g;
+  const comp = seriesComponent(list, ops, seriesId);
+  const ids = comp.length > 0 ? comp : [seriesId];
+  const seriesToGroup = { ...g.seriesToGroup };
+  for (const id of ids) seriesToGroup[id] = toGroupId;
+  return { ...g, seriesToGroup };
+}
+
+export function validateGroups(
+  list: MangaSeries[],
+  ops: PendingOp[],
+  g: DraftGroupsState,
+): GroupViolation[] {
+  if (g.mode !== 'groups') return [];
+  const violations: GroupViolation[] = [];
+  const seen = new Set<string>();
+  for (const c of netChanges(draftOps(ops))) {
+    const comp = seriesComponent(list, ops, c.id);
+    if (comp.length === 0) continue;
+    const key = comp.join('\u0000');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const groups = new Set<string>();
+    for (const id of comp) {
+      const gid = g.seriesToGroup[id];
+      if (gid) groups.add(gid);
+    }
+    if (groups.size > 1) {
+      violations.push({ component: comp, groups: Array.from(groups) });
+    }
+  }
+  return violations;
+}
+
+
+// ---------- 4. Hoàn nguyên ----------
+
+/** Danh sách "trước nháp": áp ngược toàn bộ nháp rồi GIỮ ảnh hiện tại. */
+export function baseListOf(list: MangaSeries[], ops: PendingOp[]): MangaSeries[] {
+  const net = netChanges(draftOps(ops));
+  return preserveImages(applyInverseChanges(net, list), list);
+}
+
+function revertSeriesSet(
+  list: MangaSeries[],
+  ops: PendingOp[],
+  seriesIds: Set<string>,
+): { list: MangaSeries[]; ops: PendingOp[] } {
+  const revertedChanges: SeriesChange[] = [];
+  const resultOps: PendingOp[] = [];
+  for (const op of ops) {
+    if (op.historyMode !== 'deferred') {
+      resultOps.push(op);
+      continue;
+    }
+    const remaining: SeriesChange[] = [];
+    for (const c of op.changes) {
+      if (seriesIds.has(c.id)) revertedChanges.push(c);
+      else remaining.push(c);
+    }
+    if (remaining.length > 0) resultOps.push({ ...op, changes: remaining });
+  }
+  const revertedNet = netChanges([
+    { id: 'draft-revert', label: '', at: 0, historyMode: 'deferred', changes: revertedChanges },
+  ]);
+  const nextList = preserveImages(applyInverseChanges(revertedNet, list), list);
+  return { list: nextList, ops: resultOps };
+}
+
+export function revertSeries(
+  list: MangaSeries[],
+  ops: PendingOp[],
+  seriesId: string,
+): { list: MangaSeries[]; ops: PendingOp[] } {
+  const comp = seriesComponent(list, ops, seriesId);
+  const ids = comp.length > 0 ? comp : [seriesId];
+  return revertSeriesSet(list, ops, new Set(ids));
+}
+
+export function revertGroup(
+  list: MangaSeries[],
+  ops: PendingOp[],
+  g: DraftGroupsState,
+  groupId: string,
+): { list: MangaSeries[]; ops: PendingOp[]; draggedSeriesIds: string[] } {
+  const seedIds = Object.entries(g.seriesToGroup)
+    .filter(([, gid]) => gid === groupId)
+    .map(([sid]) => sid);
+  const toRevert = new Set<string>();
+  const dragged = new Set<string>();
+  for (const sid of seedIds) {
+    toRevert.add(sid);
+    for (const cid of seriesComponent(list, ops, sid)) {
+      if (g.seriesToGroup[cid] !== groupId) dragged.add(cid);
+      toRevert.add(cid);
+    }
+  }
+  const { list: nextList, ops: nextOps } = revertSeriesSet(list, ops, toRevert);
+  return { list: nextList, ops: nextOps, draggedSeriesIds: Array.from(dragged) };
+}
+
+
+function revertPart(
+  list: MangaSeries[],
+  ops: PendingOp[],
+  spec: RevertSpec,
+): { list: MangaSeries[]; ops: PendingOp[] } {
+  const net = netChanges(draftOps(ops));
+  const netChange = net.find((c) => c.id === spec.seriesId);
+  if (!netChange || netChange.before === null || netChange.after === null) {
+    return { list, ops };
+  }
+  const cur = list.find((s) => s.id === spec.seriesId);
+  if (!cur) return { list, ops };
+
+  let target: MangaSeries;
+  if (spec.kind === 'info') {
+    target = {
+      ...cur,
+      name: netChange.before.name,
+      tags: netChange.before.tags,
+      totalChapters: netChange.before.totalChapters,
+      parentId: netChange.before.parentId,
+      isGroup: netChange.before.isGroup,
+    };
+  } else if (spec.kind === 'chapter') {
+    target = { ...cur, chapters: revertChapterList(cur.chapters, netChange.before.chapters, spec.key) };
+  } else if (spec.kind === 'special') {
+    target = {
+      ...cur,
+      specialChapters: revertSpecialList(
+        cur.specialChapters ?? [],
+        netChange.before.specialChapters ?? [],
+        spec.key,
+      ),
+    };
+  } else {
+    // revertPart chỉ được gọi với info/chapter/special; 'series' dùng revertSeriesSet.
+    return { list, ops };
+  }
+
+  const nextList = list.map((s) => (s.id === spec.seriesId ? target : s));
+
+  // Dựng lại nháp còn lại của bộ bị ảnh hưởng từ diff(base, list') để "trước nháp" không đổi.
+  const base = baseListOf(list, ops);
+  const affectedChange = diffSeriesLists(base, nextList).find((c) => c.id === spec.seriesId) ?? null;
+
+  const resultOps: PendingOp[] = [];
+  for (const op of ops) {
+    if (op.historyMode !== 'deferred') {
+      resultOps.push(op);
+      continue;
+    }
+    const kept = op.changes.filter((c) => c.id !== spec.seriesId);
+    if (kept.length > 0) resultOps.push({ ...op, changes: kept });
+  }
+  if (affectedChange) {
+    resultOps.push({
+      id: 'draft-remaining-' + spec.seriesId,
+      label: 'Nháp còn lại',
+      at: 0,
+      historyMode: 'deferred',
+      changes: [affectedChange],
+    });
+  }
+  return { list: nextList, ops: resultOps };
+}
+
+export function revertChapter(
+  list: MangaSeries[],
+  ops: PendingOp[],
+  seriesId: string,
+  key: number,
+): { list: MangaSeries[]; ops: PendingOp[] } {
+  return revertPart(list, ops, { kind: 'chapter', seriesId, key });
+}
+
+export function revertSpecialChapter(
+  list: MangaSeries[],
+  ops: PendingOp[],
+  seriesId: string,
+  key: string,
+): { list: MangaSeries[]; ops: PendingOp[] } {
+  return revertPart(list, ops, { kind: 'special', seriesId, key });
+}
+
+export function revertSeriesInfo(
+  list: MangaSeries[],
+  ops: PendingOp[],
+  seriesId: string,
+): { list: MangaSeries[]; ops: PendingOp[] } {
+  return revertPart(list, ops, { kind: 'info', seriesId });
+}
+
+export function removeGroupAndRevert(
+  list: MangaSeries[],
+  ops: PendingOp[],
+  g: DraftGroupsState,
+  groupId: string,
+): { list: MangaSeries[]; ops: PendingOp[]; groups: DraftGroupsState } {
+  const r = revertGroup(list, ops, g, groupId);
+  const groups = removeGroupState(g, groupId);
+  return { list: r.list, ops: r.ops, groups };
+}
+
+export function mergeGroups(g: DraftGroupsState, fromId: string, toId: string): DraftGroupsState {
+  return mergeGroupsState(g, fromId, toId);
+}
+
+
+// ---------- 5. Áp dụng ----------
+
+export function applyGroup(
+  list: MangaSeries[],
+  ops: PendingOp[],
+  g: DraftGroupsState,
+  groupId: string,
+): { ops: PendingOp[]; applied: PendingOp[]; groups: DraftGroupsState } {
+  const seedIds = Object.entries(g.seriesToGroup)
+    .filter(([, gid]) => gid === groupId)
+    .map(([sid]) => sid);
+  const toApply = new Set<string>();
+  for (const sid of seedIds) {
+    toApply.add(sid);
+    for (const cid of seriesComponent(list, ops, sid)) toApply.add(cid);
+  }
+
+  const appliedOps: PendingOp[] = [];
+  const resultOps: PendingOp[] = [];
+  for (const op of ops) {
+    if (op.historyMode !== 'deferred') {
+      resultOps.push(op);
+      continue;
+    }
+    const appliedChanges: SeriesChange[] = [];
+    const remainingChanges: SeriesChange[] = [];
+    for (const c of op.changes) {
+      if (toApply.has(c.id)) appliedChanges.push(c);
+      else remainingChanges.push(c);
+    }
+    if (appliedChanges.length > 0) appliedOps.push({ ...op, changes: appliedChanges });
+    if (remainingChanges.length > 0) resultOps.push({ ...op, changes: remainingChanges });
+  }
+
+  const seriesToGroup = { ...g.seriesToGroup };
+  for (const id of toApply) delete seriesToGroup[id];
+  return { ops: resultOps, applied: appliedOps, groups: { ...g, seriesToGroup } };
+}
+
+export function applyAll(
+  _list: MangaSeries[],
+  ops: PendingOp[],
+  g: DraftGroupsState,
+): { ops: PendingOp[]; applied: PendingOp[]; groups: DraftGroupsState } {
+  const deferred = ops.filter((op) => op.historyMode === 'deferred');
+  const nonDeferred = ops.filter((op) => op.historyMode !== 'deferred');
+  return {
+    ops: nonDeferred,
+    applied: deferred.map((op) => ({ ...op })),
+    groups: { ...g, seriesToGroup: {} },
+  };
+}
+
+
+
+
