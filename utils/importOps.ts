@@ -11,7 +11,6 @@ export interface SkippedImportItem {
 export interface ParsedImportResult {
   list: MangaSeries[];
   groups: AttributeGroup[];
-  history: any[];
   skipped: SkippedImportItem[];
   /** Id TỰ SINH khi nhập (mục không có id gốc trong file). Dùng để khớp theo tên thay vì id. */
   generatedIds: Set<string>;
@@ -118,7 +117,9 @@ function describeSkippedItem(item: any, index: number): string {
 }
 
 /**
- * Parse nội dung JSON nhập vào thành danh sách bộ truyện + nhóm + lịch sử.
+ * Parse nội dung JSON nhập vào thành danh sách bộ truyện + nhóm.
+ * KHÔNG đọc/đòi/validate trường lịch sử: file thiếu trường lịch sử hay có trường
+ * lịch sử hỏng đều nhập bình thường, và lịch sử trong file bị bỏ qua an toàn.
  * Hành vi giữ nguyên processJsonImport cũ; chỉ THÊM việc ghi lại mục bị bỏ kèm lý do
  * (không đổi mục nào bị bỏ hay giữ).
  */
@@ -132,7 +133,6 @@ export function parseImportJson(content: string): ParsedImportResult {
 
   let rawList: any[] = [];
   let importedGroups: AttributeGroup[] = [];
-  let importedHistory: any[] = [];
 
   if (Array.isArray(parsed)) {
     rawList = parsed;
@@ -150,9 +150,6 @@ export function parseImportJson(content: string): ParsedImportResult {
 
     if (Array.isArray(parsed.attributeGroups)) {
       importedGroups = parsed.attributeGroups;
-    }
-    if (Array.isArray(parsed.history)) {
-      importedHistory = parsed.history;
     }
   }
 
@@ -185,7 +182,7 @@ export function parseImportJson(content: string): ParsedImportResult {
     list.push(mapped);
   });
 
-  return { list, groups: importedGroups, history: importedHistory, skipped, generatedIds };
+  return { list, groups: importedGroups, skipped, generatedIds };
 }
 
 /**

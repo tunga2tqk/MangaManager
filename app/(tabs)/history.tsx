@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppData } from '@/contexts/AppDataContext';
 import type { ChangeHistoryEntry } from '@/hooks/useMangaData';
 import type { MangaSeries } from '@/types';
+import { buildHistoryEntryKeys } from '@/utils/historyOps';
 
 type DateRangeKey = 'all' | 'today' | '7days' | '30days' | 'custom';
 
@@ -225,6 +226,15 @@ export default function HistoryScreen() {
     });
   }, [changeHistory, debouncedQuery, selectedTags, historyTagsByEntry, dateFilterActive, appliedDate]);
 
+  // Key duy nhất + ổn định cho từng mục lịch sử (timestamp có thể trùng).
+  // Tính trên TOÀN BỘ changeHistory (không theo mảng đã lọc/phân trang) nên key cũ không đổi.
+  const historyKeyByEntry = useMemo(() => {
+    const keys = buildHistoryEntryKeys(changeHistory);
+    const map = new Map<ChangeHistoryEntry, string>();
+    changeHistory.forEach((entry, index) => map.set(entry, keys[index]));
+    return map;
+  }, [changeHistory]);
+
   const hasActiveFilter =
     debouncedQuery.length > 0 || selectedTags.length > 0 || dateFilterActive;
 
@@ -267,7 +277,7 @@ export default function HistoryScreen() {
   const visibleRows = useMemo<HistoryRowData[]>(
     () =>
       filteredHistory.slice(0, visibleCount).map((entry) => ({
-        key: entry.timestamp,
+        key: historyKeyByEntry.get(entry) ?? entry.timestamp,
         timeText: new Date(entry.timestamp).toLocaleString(),
         bodyText: `${entry.action}${entry.seriesName ? ` — ${entry.seriesName}` : ''}${
           entry.details ? `: ${entry.details}` : ''

@@ -1,4 +1,4 @@
-import { HISTORY_MAX, trimHistory } from '../utils/historyOps';
+import { buildHistoryEntryKeys, HISTORY_MAX, trimHistory } from '../utils/historyOps';
 
 let passed = 0;
 let failed = 0;
@@ -92,6 +92,55 @@ const rDup = trimHistory(dup, 3, true);
 assert(rDup.length === 3, 'mục trùng id: cắt đúng số lượng');
 assert(rDup[0].id === 1 && rDup[1].id === 1 && rDup[2].id === 2, 'mục trùng id: giữ thứ tự 3 mục đầu');
 assert(dup.length === 5, 'mục trùng id: không mutate');
+
+// ---- buildHistoryEntryKeys: key duy nhất + ổn định cho mục lịch sử (timestamp có thể trùng) ----
+interface HistEntry {
+  timestamp: string;
+  action: string;
+}
+const TS = '2026-11-12T00:00:00.000Z';
+
+const tsDup: HistEntry[] = [
+  { timestamp: TS, action: 'a' },
+  { timestamp: TS, action: 'b' },
+  { timestamp: TS, action: 'c' },
+];
+const keysDup = buildHistoryEntryKeys(tsDup);
+assert(new Set(keysDup).size === 3, 'buildHistoryEntryKeys: 3 mục cùng timestamp → 3 key khác nhau');
+assert(
+  keysDup[0] === `${TS}#3` && keysDup[1] === `${TS}#2` && keysDup[2] === `${TS}#1`,
+  'buildHistoryEntryKeys: cùng timestamp đếm từ đầu cũ (#1 ở cuối mảng)',
+);
+
+const prepended: HistEntry[] = [{ timestamp: TS, action: 'mới' }, ...tsDup];
+const keysPrepended = buildHistoryEntryKeys(prepended);
+assert(
+  keysPrepended[1] === keysDup[0] && keysPrepended[2] === keysDup[1] && keysPrepended[3] === keysDup[2],
+  'buildHistoryEntryKeys: chèn mục mới lên đầu → key các mục cũ không đổi',
+);
+assert(keysPrepended[0] === `${TS}#4`, 'buildHistoryEntryKeys: mục mới chèn đầu nhận key #4');
+
+assert(buildHistoryEntryKeys([]).length === 0, 'buildHistoryEntryKeys: mảng rỗng → []');
+
+const distinct: HistEntry[] = [
+  { timestamp: 'T1', action: 'a' },
+  { timestamp: 'T2', action: 'b' },
+];
+const keysDistinct = buildHistoryEntryKeys(distinct);
+assert(keysDistinct[0] === 'T1#1' && keysDistinct[1] === 'T2#1', 'buildHistoryEntryKeys: timestamp khác nhau → key `timestamp#1`');
+
+const fullForFilter: HistEntry[] = [
+  { timestamp: 'T3', action: 'a' },
+  { timestamp: 'T3', action: 'b' },
+  { timestamp: 'T4', action: 'c' },
+];
+const fullKeys = buildHistoryEntryKeys(fullForFilter);
+const recomputedOnFiltered = buildHistoryEntryKeys([fullForFilter[0], fullForFilter[2]]);
+assert(fullKeys[0] === 'T3#2' && fullKeys[2] === 'T4#1', 'buildHistoryEntryKeys: key tính trên toàn mảng giữ nguyên giá trị');
+assert(
+  fullKeys[0] !== recomputedOnFiltered[0],
+  'buildHistoryEntryKeys: nếu tính lại trên mảng đã lọc thì key bị đổi (phải dùng key toàn mảng)',
+);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

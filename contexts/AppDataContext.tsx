@@ -20,6 +20,7 @@ import { HISTORY_MAX, trimHistory } from '@/utils/historyOps';
 import type { ChangeSummary, PendingOp, SeriesChange, TouchedByDeferred } from '@/utils/opLog';
 import type { DraftItem, DraftGroupsState } from '@/utils/draftOps';
 import { makeBackupFileName } from '@/utils/exportFileName';
+import { buildExportJsonContent } from '@/utils/exportOps';
 import { classifySheetsResponse, interpretBackupResponse, isRestorePayloadOk } from '@/utils/sheetsResponse';
 
 const BACKUP_SETTINGS_FILE =
@@ -355,16 +356,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
 
   const buildExportContent = (format: 'json' | 'csv'): string => {
     if (format === 'json') {
-      return JSON.stringify(
-        {
-          exportedAt: new Date().toISOString(),
-          seriesList,
-          history: changeHistory,
-          attributeGroups,
-        },
-        null,
-        2,
-      );
+      // Export JSON KHÔNG chứa lịch sử và KHÔNG chứa nháp (quyết định đã chốt).
+      return buildExportJsonContent(seriesList, attributeGroups);
     }
     return createCsv();
   };

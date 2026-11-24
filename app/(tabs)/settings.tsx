@@ -70,7 +70,6 @@ export default function SettingsScreen() {
 
   const {
     setSeriesList,
-    setChangeHistory,
     addHistory,
     record,
     getSeriesList,
@@ -148,7 +147,6 @@ export default function SettingsScreen() {
   const promptImportAction = (
     importedList: MangaSeries[],
     importedGroups: AttributeGroup[],
-    importedHistory: any[],
     formatName: string,
     skipped: SkippedImportItem[] = [],
     generatedIds?: Set<string>,
@@ -197,7 +195,7 @@ export default function SettingsScreen() {
           onPress: () => {
             Alert.alert(
               'Xác nhận ghi đè',
-              'Toàn bộ danh sách bộ truyện, lịch sử và nhóm đặc điểm hiện tại sẽ bị xóa sạch và thay thế. Bạn có chắc muốn tiếp tục?',
+              'Toàn bộ danh sách bộ truyện và nhóm đặc điểm hiện tại sẽ bị xóa sạch và thay thế (lịch sử trên máy được giữ nguyên). Bạn có chắc muốn tiếp tục?',
               [
                 { text: 'Hủy', style: 'cancel' },
                 {
@@ -209,11 +207,8 @@ export default function SettingsScreen() {
                     if (importedGroups && importedGroups.length > 0) {
                       setAttributeGroups(importedGroups);
                     }
-                    if (importedHistory && importedHistory.length > 0) {
-                      setChangeHistory(importedHistory);
-                    } else {
-                      setChangeHistory([]);
-                    }
+                    // KHÔNG thay thế hay xóa lịch sử trên máy bằng nội dung file.
+                    // Chỉ ghi một mục lịch sử cho chính thao tác nhập (giữ nguyên hành vi cũ).
                     addHistory('Restored from file', `Ghi đè khôi phục ${importedList.length} bộ truyện từ file ${formatName}`);
                     const skippedNote = skipped.length > 0
                       ? ` (bỏ qua ${skipped.length} mục không hợp lệ)`
@@ -232,7 +227,7 @@ export default function SettingsScreen() {
 
   const processJsonImport = async (content: string) => {
     const parsedResult = parseImportJson(content);
-    promptImportAction(parsedResult.list, parsedResult.groups, parsedResult.history, 'JSON', parsedResult.skipped, parsedResult.generatedIds);
+    promptImportAction(parsedResult.list, parsedResult.groups, 'JSON', parsedResult.skipped, parsedResult.generatedIds);
   };
 
   const processCsvImport = async (content: string) => {
@@ -358,7 +353,7 @@ export default function SettingsScreen() {
       });
     });
 
-    promptImportAction(mappedSeriesList, [], [], 'CSV', [], new Set(mappedSeriesList.map((s) => s.id)));
+    promptImportAction(mappedSeriesList, [], 'CSV', [], new Set(mappedSeriesList.map((s) => s.id)));
   };
 
   const handleImportFile = async () => {

@@ -1,4 +1,5 @@
 import { makeBackupFileName } from '../utils/exportFileName';
+import { buildExportJsonContent, buildExportJsonPayload } from '../utils/exportOps';
 
 let passed = 0;
 let failed = 0;
@@ -49,6 +50,24 @@ assert(
 const forbiddenChars = /[\\/:*?"<>|]/;
 const sample = makeBackupFileName('json', new Date(2026, 0, 1, 0, 0));
 assert(!forbiddenChars.test(sample), 'không chứa ký tự cấm trong tên file');
+
+// ---- Payload export JSON KHÔNG chứa lịch sử và KHÔNG chứa nháp ----
+const exportPayload = buildExportJsonPayload([], []);
+assert(!('history' in exportPayload), 'export JSON: không chứa khóa history');
+assert(!('draftMode' in exportPayload), 'export JSON: không chứa khóa draftMode');
+assert(!('draftGroups' in exportPayload), 'export JSON: không chứa khóa draftGroups');
+assert(!('draftItems' in exportPayload), 'export JSON: không chứa khóa draftItems');
+assert(
+  'exportedAt' in exportPayload && 'seriesList' in exportPayload && 'attributeGroups' in exportPayload,
+  'export JSON: có exportedAt/seriesList/attributeGroups',
+);
+
+const exportContent = buildExportJsonContent([], []);
+const reparsed = JSON.parse(exportContent);
+assert(
+  !('history' in reparsed) && !('draftMode' in reparsed) && !('draftGroups' in reparsed) && !('draftItems' in reparsed),
+  'export JSON nội dung: không chứa history/nháp sau khi stringify',
+);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

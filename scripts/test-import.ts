@@ -28,14 +28,14 @@ function missingChapters(count: number): { number: number; status: 'missing' }[]
   return Array.from({ length: count }, (_, i) => ({ number: i + 1, status: 'missing' as const }));
 }
 
-// Cấu trúc xuất giống buildExportContent (AppDataContext.tsx): exportedAt, seriesList, history, attributeGroups.
+// Cấu trúc xuất giống buildExportContent (AppDataContext.tsx): exportedAt, seriesList, attributeGroups.
+// KHÔNG còn chứa history (đúng quyết định export không ghi lịch sử).
 function buildExportJson(
   seriesList: MangaSeries[],
-  history: unknown[] = [],
   attributeGroups: AttributeGroup[] = [],
 ): string {
   return JSON.stringify(
-    { exportedAt: '2026-11-12T00:00:00.000Z', seriesList, history, attributeGroups },
+    { exportedAt: '2026-11-12T00:00:00.000Z', seriesList, attributeGroups },
     null,
     2,
   );
@@ -644,6 +644,82 @@ assert(brNoMatch.added === 1 && brNoMatch.removed === 1 && brNoMatch.list.length
 const brCoverOnly = makeSeries({ id: 'br-cover-only', name: 'C', coverImageUri: 'c' });
 const brCoverOnlyRes = buildRestoreList([brCoverOnly], [withoutImages(brCoverOnly)]);
 assert(brCoverOnlyRes.imagesCarried === 1 && brCoverOnlyRes.list[0].coverImageUri === 'c' && (brCoverOnlyRes.list[0].galleryImageUris ?? []).length === 0, 'buildRestoreList: chỉ ảnh bìa được giữ, imagesCarried 1');
+
+// ---- Import JSON: trường lịch sử bị bỏ qua an toàn (quyết định: KHÔNG đọc lịch sử từ file) ----
+
+// (a) File THIẾU trường lịch sử — chế độ Trộn: parse thành công.
+const noHistoryFile = JSON.stringify({
+  exportedAt: '2026-11-12T00:00:00.000Z',
+  seriesList: [{ id: 'nh', name: 'Thiếu lịch sử', totalChapters: 1 }],
+});
+const parsedNoHistory = parseImportJson(noHistoryFile);
+assert(parsedNoHistory.list.length === 1 && parsedNoHistory.list[0].id === 'nh', 'file thiếu lịch sử (Trộn): parse thành công');
+assert(!('history' in parsedNoHistory), 'file thiếu lịch sử: kết quả không chứa trường history');
+
+// (b) File THIẾU trường lịch sử — chế độ Ghi đè (thay toàn bộ): parse + khôi phục thành công.
+const overwriteNoHistory = buildRestoreList([], parseImportJson(noHistoryFile).list);
+assert(overwriteNoHistory.list.length === 1 && overwriteNoHistory.list[0].id === 'nh', 'file thiếu lịch sử (Ghi đè): parse + khôi phục thành công');
+
+// (c) File định dạng app cũ nhất: MẢNG THUẦN các bộ truyện (không có wrapper object).
+const plainArrayFile = JSON.stringify([{ id: 'old1', name: 'Bộ cũ 1', totalChapters: 2 }]);
+const parsedPlain = parseImportJson(plainArrayFile);
+assert(parsedPlain.list.length === 1 && parsedPlain.list[0].name === 'Bộ cũ 1', 'file mảng thuần (định dạng cũ nhất): parse thành công');
+
+// (d) File CÓ trường lịch sử hợp lệ: parse thành công, lịch sử trong file KHÔNG lọt vào kết quả trả về.
+const withGoodHistory = JSON.stringify({
+  seriesList: [{ id: 'wh', name: 'Có lịch sử', totalChapters: 1 }],
+  history: [{ timestamp: '2026-11-12T00:00:00.000Z', action: 'Tạo', seriesId: 'wh' }],
+});
+const parsedGoodHistory = parseImportJson(withGoodHistory);
+assert(parsedGoodHistory.list.length === 1 && parsedGoodHistory.list[0].id === 'wh', 'file có lịch sử hợp lệ: parse thành công');
+assert(!('history' in parsedGoodHistory), 'file có lịch sử hợp lệ: lịch sử file không xuất hiện trong kết quả trả về');
+
+// (e) File có lịch sử HỎNG (null/chuỗi/số/object/mảng phần tử sai kiểu): thành công, không ném lỗi.
+const brokenHistories: unknown[] = [null, 'abc', 42, { notArray: true }, [{ timestamp: 1, action: 2 }, 7, 'x']];
+brokenHistories.forEach((badHistory, i) => {
+  const raw = JSON.stringify({
+    seriesList: [{ id: `bh${i}`, name: 'Hỏng lịch sử', totalChapters: 1 }],
+    history: badHistory,
+  });
+  let threw = false;
+  let res: ReturnType<typeof parseImportJson> | null = null;
+  try {
+    res = parseImportJson(raw);
+  } catch {
+    threw = true;
+  }
+  assert(!threw, `file lịch sử hỏng dạng ${i}: không ném lỗi`);
+  assert(res?.list.length === 1 && res.list[0].id === `bh${i}`, `file lịch sử hỏng dạng ${i}: parse thành công`);
+  assert(res !== null && !('history' in res), `file lịch sử hỏng dạng ${i}: không có trường history trong kết quả`);
+});
+
+// (f) Vòng tròn export → import cho dữ liệu y nguyên (Trộn và Ghi đè) với export KHÔNG chứa lịch sử.
+const rtExport = buildExportJson([regularOwned]);
+const rtParsed = parseImportJson(rtExport);
+const rtMerged = mergeImportedSeries([], rtParsed.list, rtParsed.generatedIds);
+assert(rtMerged.list.length === 1, 'vòng tròn (Trộn): đúng 1 bộ');
+const rtMergedSeries = rtMerged.list[0];
+assert(
+  rtMergedSeries.id === 'series-reg-owned' && rtMergedSeries.name === 'Naruto' && rtMergedSeries.totalChapters === 2,
+  'vòng tròn (Trộn): id/tên/số tập y nguyên',
+);
+assert(
+  rtMergedSeries.chapters.length === 2 && rtMergedSeries.chapters[0].status === 'owned' && rtMergedSeries.chapters[1].status === 'missing',
+  'vòng tròn (Trộn): trạng thái tập y nguyên',
+);
+assert(JSON.stringify(rtMergedSeries.tags) === JSON.stringify(['ninja']), 'vòng tròn (Trộn): tags y nguyên');
+
+const rtOverwrite = buildRestoreList([], rtParsed.list);
+assert(rtOverwrite.list.length === 1, 'vòng tròn (Ghi đè): đúng 1 bộ');
+const rtOverwriteSeries = rtOverwrite.list[0];
+assert(
+  rtOverwriteSeries.id === 'series-reg-owned' && rtOverwriteSeries.name === 'Naruto' && rtOverwriteSeries.totalChapters === 2,
+  'vòng tròn (Ghi đè): id/tên/số tập y nguyên',
+);
+assert(
+  rtOverwriteSeries.chapters.length === 2 && rtOverwriteSeries.chapters[0].status === 'owned' && rtOverwriteSeries.chapters[1].status === 'missing',
+  'vòng tròn (Ghi đè): trạng thái tập y nguyên',
+);
 
 // ---- resolveRestoredHistory: giữ lịch sử cục bộ khi bản sao lưu thiếu/hỏng history ----
 const histLocalA = { timestamp: '2026-11-01T00:00:00.000Z', action: 'Tạo', seriesId: 'a' };
