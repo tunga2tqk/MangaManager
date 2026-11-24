@@ -1,4 +1,4 @@
-import type { Chapter, MangaSeries, SpecialChapter } from '@/types';
+import type { Chapter, ChapterStatus, MangaSeries, SpecialChapter } from '@/types';
 import {
   applyInverseChanges,
   changedChapterNumbers,
@@ -204,6 +204,143 @@ export function countDraftByGroup(
     counts[gid] = (counts[gid] ?? 0) + 1;
   }
   return counts;
+}
+
+// ---------- 1b. Mô tả mục nháp & nhóm theo bộ ----------
+
+const STATUS_LABEL: Record<ChapterStatus, string> = {
+  missing: 'Chưa có',
+  owned: 'Đã có',
+};
+
+/** Mô tả ngắn (tiếng Việt) cho một mục nháp, dùng ở trang xem nháp. */
+export interface DraftItemDescription {
+  title: string;
+  detail?: string;
+}
+
+function findSeriesById(list: MangaSeries[], id: string): MangaSeries | undefined {
+  return list.find((s) => s.id === id);
+}
+
+/** Tên (tiếng Việt) các trường thông tin cấp bộ có thay đổi giữa before/after. */
+function changedInfoFieldLabels(before: MangaSeries | undefined, after: MangaSeries | undefined): string[] {
+  if (!before || !after) return [];
+  const fields: string[] = [];
+  if (before.name !== after.name) fields.push('tên');
+  if (before.totalChapters !== after.totalChapters) fields.push('số tập');
+  if (JSON.stringify(before.tags ?? null) !== JSON.stringify(after.tags ?? null)) fields.push('thẻ');
+  if ((before.parentId ?? null) !== (after.parentId ?? null)) fields.push('bộ cha');
+  if ((before.isGroup === true) !== (after.isGroup === true)) fields.push('loại bộ');
+  return fields;
+}
+
+/** Số bản hiển thị của một tập (mặc định 1 cho tập đã có). */
+function chapterCount(ch: Chapter | SpecialChapter): number {
+  return ch.count ?? 1;
+}
+
+/**
+ * Mô tả ngắn cho một mục nháp theo dạng "trước → sau".
+ * KHÔNG ném lỗi khi dữ liệu thiếu; trả mô tả an toàn.
+ */
+export function describeDraftItem(
+  baseList: MangaSeries[],
+  list: MangaSeries[],
+  item: DraftItem,
+): DraftItemDescription {
+  switch (item.kind) {
+    case 'series-created':
+      return { title: 'Tạo bộ mới' };
+    case 'series-deleted':
+      return { title: 'Đã xóa bộ' };
+    case 'series-info': {
+      const before = findSeriesById(baseList, item.seriesId);
+      const after = findSeriesById(list, item.seriesId);
+      const fields = changedInfoFieldLabels(before, after);
+      return { title: 'Sửa thông tin', detail: fields.length > 0 ? fields.join(', ') : 'thông tin' };
+    }
+    case 'chapter': {
+      const before = findSeriesById(baseList, item.seriesId);
+      const after = findSeriesById(list, item.seriesId);
+      const beforeCh = before?.chapters.find((c) => c.number === item.key);
+      const afterCh = after?.chapters.find((c) => c.number === item.key);
+      const title = `Tập ${item.key}`;
+      if (!beforeCh && afterCh) return { title, detail: 'Thêm mới' };
+      if (beforeCh && !afterCh) return { title, detail: 'Đã xóa' };
+      if (beforeCh && afterCh) {
+        if (beforeCh.status !== afterCh.status) {
+          return { title, detail: `${STATUS_LABEL[beforeCh.status]} → ${STATUS_LABEL[afterCh.status]}` };
+        }
+        if (chapterCount(beforeCh) !== chapterCount(afterCh)) {
+          return { title, detail: `Số bản ${chapterCount(beforeCh)} → ${chapterCount(afterCh)}` };
+        }
+        return { title, detail: 'Thay đổi' };
+      }
+      return { title };
+    }
+    case 'special-chapter': {
+      const before = findSeriesById(baseList, item.seriesId);
+      const after = findSeriesById(list, item.seriesId);
+      const beforeCh = before?.specialChapters?.find((c) => c.id === item.key);
+      const afterCh = after?.specialChapters?.find((c) => c.id === item.key);
+      const title = afterCh?.name ?? beforeCh?.name ?? 'Tập đặc biệt';
+      if (!beforeCh && afterCh) return { title, detail: 'Thêm mới' };
+      if (beforeCh && !afterCh) return { title, detail: 'Đã xóa' };
+      if (beforeCh && afterCh) {
+        if (beforeCh.status !== afterCh.status) {
+          return { title, detail: `${STATUS_LABEL[beforeCh.status]} → ${STATUS_LABEL[afterCh.status]}` };
+        }
+        if (chapterCount(beforeCh) !== chapterCount(afterCh)) {
+          return { title, detail: `Số bản ${chapterCount(beforeCh)} → ${chapterCount(afterCh)}` };
+        }
+        return { title, detail: 'Thay đổi' };
+      }
+      return { title };
+    }
+    default:
+      return { title: 'Thay đổi' };
+  }
+}
+
+/** Nhóm mục nháp theo bộ để vẽ trang xem nháp. */
+export interface DraftSeriesGroup {
+  seriesId: string;
+  name: string;
+  kind: 'created' | 'deleted' | 'modified';
+  items: DraftItem[];
+}
+
+/**
+ * Gom các mục nháp theo bộ, giữ thứ tự hiển thị: theo thứ tự bộ trong list hiện tại,
+ * rồi bộ đã bị xóa theo vị trí cũ. Tên bộ đã xóa lấy từ danh sách "trước nháp".
+ */
+export function groupDraftItemsBySeries(
+  baseList: MangaSeries[],
+  list: MangaSeries[],
+  items: DraftItem[],
+): DraftSeriesGroup[] {
+  const groups: DraftSeriesGroup[] = [];
+  const byId = new Map<string, DraftSeriesGroup>();
+  for (const item of items) {
+    let group = byId.get(item.seriesId);
+    if (!group) {
+      let kind: DraftSeriesGroup['kind'] = 'modified';
+      if (item.kind === 'series-created') kind = 'created';
+      else if (item.kind === 'series-deleted') kind = 'deleted';
+      const current = findSeriesById(list, item.seriesId);
+      const base = findSeriesById(baseList, item.seriesId);
+      const name =
+        kind === 'deleted'
+          ? base?.name ?? '(không tên)'
+          : current?.name ?? base?.name ?? '(không tên)';
+      group = { seriesId: item.seriesId, name, kind, items: [] };
+      byId.set(item.seriesId, group);
+      groups.push(group);
+    }
+    group.items.push(item);
+  }
+  return groups;
 }
 
 // ---------- 2. Nhóm ----------

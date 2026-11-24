@@ -18,6 +18,7 @@ import {
 import { buildRestoreList, parseImportJson, resolveRestoredHistory } from '@/utils/importOps';
 import { HISTORY_MAX, trimHistory } from '@/utils/historyOps';
 import type { ChangeSummary, PendingOp, SeriesChange, TouchedByDeferred } from '@/utils/opLog';
+import type { DraftItem } from '@/utils/draftOps';
 import { makeBackupFileName } from '@/utils/exportFileName';
 import { classifySheetsResponse, interpretBackupResponse, isRestorePayloadOk } from '@/utils/sheetsResponse';
 
@@ -50,10 +51,14 @@ interface AppDataContextValue {
   sessionOpCount: number;
   draftMode: boolean;
   countDraft: number;
+  baseList: MangaSeries[];
+  draftItems: DraftItem[];
   setDraftModeOn: () => void;
   exitDraftApply: () => void;
   exitDraftDiscard: () => void;
   exitDraftIfEmpty: () => void;
+  revertDraftItem: (item: DraftItem) => void;
+  revertDraftSeries: (seriesId: string) => { affectedSeriesIds: string[] };
   flushNow: () => Promise<void>;
   getSeriesList: () => MangaSeries[];
   beginSession: () => void;
@@ -222,10 +227,14 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     sessionOpCount,
     draftMode,
     countDraft,
+    baseList,
+    draftItems,
     setDraftModeOn,
     exitDraftApply,
     exitDraftDiscard,
     exitDraftIfEmpty,
+    revertDraftItem,
+    revertDraftSeries,
     flushNow,
     getSeriesList,
     beginSession,
@@ -702,10 +711,14 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     sessionOpCount,
     draftMode,
     countDraft,
+    baseList,
+    draftItems,
     setDraftModeOn,
     exitDraftApply,
     exitDraftDiscard,
     exitDraftIfEmpty,
+    revertDraftItem,
+    revertDraftSeries,
     flushNow,
     getSeriesList,
     beginSession,

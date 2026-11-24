@@ -41,12 +41,20 @@ import {
 import { HISTORY_MAX, trimHistory } from '@/utils/historyOps';
 import {
   applyAll,
+  baseListOf,
   countDraft as countDraftItems,
   EMPTY_DRAFT_GROUPS,
+  listDraftItems,
   parseDraft,
   revertAll,
+  revertChapter,
+  revertSeries,
+  revertSeriesInfo,
+  revertSpecialChapter,
   serializeDraft,
+  seriesComponent,
   type DraftGroupsState,
+  type DraftItem,
 } from '@/utils/draftOps';
 
 export interface ChangeHistoryEntry {
@@ -237,6 +245,8 @@ export function useMangaData() {
     () => countDraftItems(seriesList, pendingOps),
     [seriesList, pendingOps],
   );
+  const baseList = useMemo(() => baseListOf(seriesList, pendingOps), [seriesList, pendingOps]);
+  const draftItems = useMemo(() => listDraftItems(seriesList, pendingOps), [seriesList, pendingOps]);
   const sessionOpCount = Math.max(0, pendingOps.length - sessionBase);
 
   const record = useCallback(
@@ -397,6 +407,49 @@ export function useMangaData() {
       void flushNow();
     }
   }, [flushNow]);
+
+  /** Bỏ một mục nháp (không hỏi xác nhận); cập nhật seriesList + pendingOps cùng lúc rồi flush. */
+  const revertDraftItem = useCallback(
+    (item: DraftItem): void => {
+      const list = seriesListRef.current;
+      const ops = pendingOpsRef.current;
+      let result: { list: MangaSeries[]; ops: PendingOp[] };
+      switch (item.kind) {
+        case 'chapter':
+          result = revertChapter(list, ops, item.seriesId, item.key);
+          break;
+        case 'special-chapter':
+          result = revertSpecialChapter(list, ops, item.seriesId, item.key);
+          break;
+        case 'series-info':
+          result = revertSeriesInfo(list, ops, item.seriesId);
+          break;
+        default:
+          result = revertSeries(list, ops, item.seriesId);
+          break;
+      }
+      commitSeriesList(result.list);
+      commitPendingOps(result.ops);
+      void flushNow();
+    },
+    [commitSeriesList, commitPendingOps, flushNow],
+  );
+
+  /** Bỏ cả bộ nháp (kể cả cụm cha-con kéo theo); trả danh sách id bộ bị ảnh hưởng. */
+  const revertDraftSeries = useCallback(
+    (seriesId: string): { affectedSeriesIds: string[] } => {
+      const list = seriesListRef.current;
+      const ops = pendingOpsRef.current;
+      const comp = seriesComponent(list, ops, seriesId);
+      const affectedSeriesIds = comp.length > 0 ? comp : [seriesId];
+      const result = revertSeries(list, ops, seriesId);
+      commitSeriesList(result.list);
+      commitPendingOps(result.ops);
+      void flushNow();
+      return { affectedSeriesIds };
+    },
+    [commitSeriesList, commitPendingOps, flushNow],
+  );
 
   const beginSession = useCallback(() => {
     const ops = pendingOpsRef.current;
@@ -580,10 +633,14 @@ export function useMangaData() {
     flushNow,
     draftMode,
     countDraft: draftCount,
+    baseList,
+    draftItems,
     setDraftModeOn,
     exitDraftApply,
     exitDraftDiscard,
     exitDraftIfEmpty,
+    revertDraftItem,
+    revertDraftSeries,
     pendingOps,
     pendingSummary,
     pendingNetChanges,

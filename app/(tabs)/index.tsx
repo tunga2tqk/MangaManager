@@ -3,6 +3,7 @@ import MangaDetailModal, { ChapterCell, STATUS_COLORS, type ChapterFilter } from
 import FilterModal from '@/components/FilterModal';
 import SeriesPickerModal from '@/components/SeriesPickerModal';
 import ImageCropper from '@/components/ImageCropper';
+import DraftPanel from '@/components/DraftPanel';
 import {
   CELL_SIZE,
   GRID_GAP,
@@ -91,6 +92,7 @@ export default function HomeScreen() {
   const [screen, setScreen] = useState<Screen>('main');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailStack, setDetailStack] = useState<string[]>([]);
+  const [showDraftPanel, setShowDraftPanel] = useState(false);
 
   // Lưu vị trí cuộn của danh sách lưới chính để phục hồi khi đóng màn hình chi tiết
   const scrollOffsetRef = useRef(0);
@@ -453,8 +455,8 @@ export default function HomeScreen() {
     setExitRequested(true);
   }, []);
 
-  // Bật/tắt nút Nháp (đặc tả 1-2): bật → draftMode; tắt khi nháp rỗng → tắt luôn;
-  // tắt khi còn nháp → hộp thoại Áp dụng / Xóa nháp / Hủy.
+  // Bật/tắt nút Nháp (đặc tả 1): bật → draftMode; tắt khi nháp rỗng → tắt luôn;
+  // tắt khi còn nháp → MỞ TRANG NHÁP.
   const handleToggleDraft = useCallback(() => {
     if (!draftMode) {
       setDraftModeOn();
@@ -464,16 +466,8 @@ export default function HomeScreen() {
       exitDraftIfEmpty();
       return;
     }
-    Alert.alert(
-      'Tắt chế độ Nháp',
-      `Còn ${countDraft} mục nháp chưa chốt. Bạn muốn làm gì?`,
-      [
-        { text: 'Áp dụng', onPress: () => exitDraftApply() },
-        { text: 'Xóa nháp', style: 'destructive', onPress: () => exitDraftDiscard() },
-        { text: 'Hủy', style: 'cancel' },
-      ],
-    );
-  }, [draftMode, countDraft, setDraftModeOn, exitDraftIfEmpty, exitDraftApply, exitDraftDiscard]);
+    setShowDraftPanel(true);
+  }, [draftMode, countDraft, setDraftModeOn, exitDraftIfEmpty]);
 
   // Hộp thoại Back khi đang có nháp (đặc tả 5). Chạm ra ngoài = ở lại app.
   const showExitDraftDialog = useCallback(() => {
@@ -2234,6 +2228,8 @@ export default function HomeScreen() {
         onCancel={() => setCropSource(null)}
         onConfirm={handleCropConfirm}
       />
+
+      <DraftPanel visible={showDraftPanel} onClose={() => setShowDraftPanel(false)} />
 
     </SafeAreaView>
   );

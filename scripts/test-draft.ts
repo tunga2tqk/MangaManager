@@ -13,12 +13,15 @@ import {
   applyGroup,
   addGroup,
   assignSeriesToGroup,
+  baseListOf,
   countDraft,
   countDraftByGroup,
+  describeDraftItem,
   DRAFT_UNASSIGNED_GROUP_ID,
   EMPTY_DRAFT_GROUPS,
   getDraftOps,
   getGroupLabel,
+  groupDraftItemsBySeries,
   listDraftItems,
   MAX_DRAFT_GROUPS,
   mergeGroups,
@@ -38,6 +41,7 @@ import {
   seriesComponent,
   validateGroups,
   type DraftGroupsState,
+  type DraftItem,
 } from '../utils/draftOps';
 
 let passed = 0;
@@ -816,6 +820,122 @@ try {
   frzThrew = true;
 }
 assert(!frzThrew, 'deepFreeze: revertAll/serializeDraft/parseDraft không mutate input');
+
+// ---------- describeDraftItem + groupDraftItemsBySeries ----------
+
+// Mô tả tập thường: đổi trạng thái missing → owned.
+const d1Base = [makeSeries({ id: 's1', name: 'S', totalChapters: 1, chapters: [ch(1, 'missing')] })];
+const d1List = [makeSeries({ id: 's1', name: 'S', totalChapters: 1, chapters: [ch(1, 'owned')] })];
+const d1Items = listDraftItems(d1List, [opBetween('d1', 'đổi', d1Base, d1List)]);
+const d1Item = d1Items.find((i) => i.kind === 'chapter')!;
+const d1Desc = describeDraftItem(d1Base, d1List, d1Item);
+assert(d1Desc.title === 'Tập 1', 'describe: tập thường title là "Tập 1"');
+assert(d1Desc.detail === 'Chưa có → Đã có', 'describe: tập thường đổi trạng thái Chưa có → Đã có');
+
+// Mô tả tập thường: owned → missing.
+const d2Base = [makeSeries({ id: 's1', name: 'S', totalChapters: 1, chapters: [ch(1, 'owned')] })];
+const d2List = [makeSeries({ id: 's1', name: 'S', totalChapters: 1, chapters: [ch(1, 'missing')] })];
+const d2Item = listDraftItems(d2List, [opBetween('d2', 'đổi', d2Base, d2List)]).find((i) => i.kind === 'chapter')!;
+const d2Desc = describeDraftItem(d2Base, d2List, d2Item);
+assert(d2Desc.detail === 'Đã có → Chưa có', 'describe: tập thường đổi trạng thái Đã có → Chưa có');
+
+// Mô tả tập đặc biệt: tên + trạng thái.
+const d3Base = [makeSeries({ id: 's1', name: 'S', totalChapters: 0, chapters: [], specialChapters: [spc('sp1', 'Ngoại truyện', 'missing')] })];
+const d3List = [makeSeries({ id: 's1', name: 'S', totalChapters: 0, chapters: [], specialChapters: [spc('sp1', 'Ngoại truyện', 'owned')] })];
+const d3Item = listDraftItems(d3List, [opBetween('d3', 'đổi', d3Base, d3List)]).find((i) => i.kind === 'special-chapter')!;
+const d3Desc = describeDraftItem(d3Base, d3List, d3Item);
+assert(d3Desc.title === 'Ngoại truyện', 'describe: tập đặc biệt lấy tên');
+assert(d3Desc.detail === 'Chưa có → Đã có', 'describe: tập đặc biệt đổi trạng thái');
+
+// Mô tả sửa thông tin: tên trường.
+const d4Base = [makeSeries({ id: 's1', name: 'A', totalChapters: 0, chapters: [] })];
+const d4List = [makeSeries({ id: 's1', name: 'B', totalChapters: 0, chapters: [] })];
+const d4Item = listDraftItems(d4List, [opBetween('d4', 'đổi tên', d4Base, d4List)]).find((i) => i.kind === 'series-info')!;
+const d4Desc = describeDraftItem(d4Base, d4List, d4Item);
+assert(d4Desc.title === 'Sửa thông tin', 'describe: sửa thông tin title');
+assert(d4Desc.detail === 'tên', 'describe: sửa thông tin nêu tên trường');
+
+// Sửa nhiều trường: liệt kê theo thứ tự cố định.
+const d5Base = [makeSeries({ id: 's1', name: 'A', totalChapters: 1, chapters: [], tags: ['x'] })];
+const d5List = [makeSeries({ id: 's1', name: 'B', totalChapters: 3, chapters: [], tags: ['x'] })];
+const d5Item = listDraftItems(d5List, [opBetween('d5', 'sửa', d5Base, d5List)]).find((i) => i.kind === 'series-info')!;
+const d5Desc = describeDraftItem(d5Base, d5List, d5Item);
+assert(d5Desc.detail === 'tên, số tập', 'describe: liệt kê nhiều trường đổi');
+
+// Tạo mới / đã xóa.
+const d6Base: MangaSeries[] = [];
+const d6List = [makeSeries({ id: 'new', name: 'Mới', totalChapters: 0, chapters: [] })];
+const d6Items = listDraftItems(d6List, [opBetween('d6', 'tạo', d6Base, d6List)]);
+assert(d6Items.length === 1 && d6Items[0].kind === 'series-created', 'describe: bộ tạo mới chỉ 1 mục series-created');
+assert(describeDraftItem(d6Base, d6List, d6Items[0]).title === 'Tạo bộ mới', 'describe: bộ tạo mới title');
+
+const d7Base = [makeSeries({ id: 'gone', name: 'Xóa', totalChapters: 0, chapters: [] })];
+const d7List: MangaSeries[] = [];
+const d7Items = listDraftItems(d7List, [opBetween('d7', 'xóa', d7Base, d7List)]);
+assert(d7Items.length === 1 && d7Items[0].kind === 'series-deleted', 'describe: bộ đã xóa chỉ 1 mục series-deleted');
+assert(describeDraftItem(d7Base, d7List, d7Items[0]).title === 'Đã xóa bộ', 'describe: bộ đã xóa title');
+
+// Tập không còn tồn tại (đã xóa tập).
+const d8Base = [makeSeries({ id: 's1', name: 'S', totalChapters: 2, chapters: [ch(1, 'missing'), ch(2, 'owned')] })];
+const d8List = [makeSeries({ id: 's1', name: 'S', totalChapters: 1, chapters: [ch(1, 'missing')] })];
+const d8Item = listDraftItems(d8List, [opBetween('d8', 'bỏ tập', d8Base, d8List)]).find((i) => i.kind === 'chapter' && i.key === 2)!;
+const d8Desc = describeDraftItem(d8Base, d8List, d8Item);
+assert(d8Desc.title === 'Tập 2', 'describe: tập đã xóa vẫn ghi số tập');
+assert(d8Desc.detail === 'Đã xóa', 'describe: tập đã xóa detail');
+
+// Tập đặc biệt đã xóa giữ tên từ base.
+const d9Base = [makeSeries({ id: 's1', name: 'S', totalChapters: 0, chapters: [], specialChapters: [spc('sp1', 'Ngoại', 'missing')] })];
+const d9List = [makeSeries({ id: 's1', name: 'S', totalChapters: 0, chapters: [] })];
+const d9Item = listDraftItems(d9List, [opBetween('d9', 'xóa', d9Base, d9List)]).find((i) => i.kind === 'special-chapter')!;
+const d9Desc = describeDraftItem(d9Base, d9List, d9Item);
+assert(d9Desc.title === 'Ngoại', 'describe: tập đặc biệt đã xóa giữ tên từ base');
+assert(d9Desc.detail === 'Đã xóa', 'describe: tập đặc biệt đã xóa detail');
+
+// Đổi số bản trùng (cùng trạng thái).
+const d10Base = [makeSeries({ id: 's1', name: 'S', totalChapters: 1, chapters: [{ ...ch(1, 'owned'), count: 1 }] })];
+const d10List = [makeSeries({ id: 's1', name: 'S', totalChapters: 1, chapters: [{ ...ch(1, 'owned'), count: 2 }] })];
+const d10Item = listDraftItems(d10List, [opBetween('d10', 'trùng', d10Base, d10List)]).find((i) => i.kind === 'chapter')!;
+const d10Desc = describeDraftItem(d10Base, d10List, d10Item);
+assert(d10Desc.detail === 'Số bản 1 → 2', 'describe: đổi số bản trùng');
+
+// An toàn khi dữ liệu thiếu (bộ không tồn tại).
+const missingDesc = describeDraftItem([], [], { kind: 'chapter', seriesId: 'x', key: 9 });
+assert(missingDesc.title === 'Tập 9', 'describe: an toàn khi bộ không tồn tại (title)');
+assert(missingDesc.detail === undefined, 'describe: an toàn khi bộ không tồn tại (không detail)');
+
+// groupDraftItemsBySeries: thứ tự bộ, loại, tên bộ đã xóa lấy từ base, tổng số mục = countDraft.
+const gBase = [
+  makeSeries({ id: 'mod', name: 'Sửa', totalChapters: 1, chapters: [ch(1, 'missing')] }),
+  makeSeries({ id: 'del', name: 'Đã Xóa', totalChapters: 0, chapters: [] }),
+];
+const gList = [
+  makeSeries({ id: 'mod', name: 'Sửa 2', totalChapters: 1, chapters: [ch(1, 'owned')] }),
+  makeSeries({ id: 'new', name: 'Mới', totalChapters: 0, chapters: [] }),
+];
+const gOps = [opBetween('g1', 'gộp', gBase, gList)];
+const gItems = listDraftItems(gList, gOps);
+const gBaseComputed = baseListOf(gList, gOps);
+const gGroups = groupDraftItemsBySeries(gBaseComputed, gList, gItems);
+assert(gGroups.length === 3, 'group: 3 bộ (sửa, mới, đã xóa)');
+assert(gGroups[0].seriesId === 'mod' && gGroups[0].kind === 'modified', 'group: bộ sửa đứng đầu');
+assert(gGroups[1].seriesId === 'new' && gGroups[1].kind === 'created' && gGroups[1].items.length === 1, 'group: bộ tạo mới 1 mục');
+assert(gGroups[2].seriesId === 'del' && gGroups[2].kind === 'deleted' && gGroups[2].items.length === 1, 'group: bộ đã xóa 1 mục');
+assert(gGroups[2].name === 'Đã Xóa', 'group: tên bộ đã xóa lấy từ base');
+assert(gGroups[0].items.length === 2, 'group: bộ sửa gồm series-info + tập');
+assert(gGroups.reduce((n, gr) => n + gr.items.length, 0) === countDraft(gList, gOps), 'group: tổng số mục = countDraft');
+
+// deepFreeze mọi tham số → describe/group không mutate.
+const fzBase = deepFreeze([makeSeries({ id: 's1', name: 'A', totalChapters: 1, chapters: [ch(1, 'missing')] })]);
+const fzList = deepFreeze([makeSeries({ id: 's1', name: 'B', totalChapters: 1, chapters: [ch(1, 'owned')] })]);
+const fzItems = deepFreeze(listDraftItems(fzList, [opBetween('fz', 'x', fzBase, fzList)]));
+let fzDescThrew = false;
+try {
+  for (const it of fzItems) describeDraftItem(fzBase, fzList, it);
+  groupDraftItemsBySeries(fzBase, fzList, fzItems);
+} catch {
+  fzDescThrew = true;
+}
+assert(!fzDescThrew, 'deepFreeze: describe/group không mutate input');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);
