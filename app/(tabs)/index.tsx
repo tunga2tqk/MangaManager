@@ -17,7 +17,7 @@ import {
 } from '@/constants/layout';
 import { useAppData } from '@/contexts/AppDataContext';
 import type { AttributeGroup, Chapter, ChapterStatus, MangaSeries } from '@/types';
-import { filterChaptersByTags, tagsMatch } from '@/utils/tags';
+import { tagsMatch } from '@/utils/tags';
 import { toggleChapterStatus, toggleSpecialChapterStatus } from '@/utils/chapterOps';
 import { capMatches, findChapterMatches, normalizeQueryText, parseSearchQuery, REGULAR_SEARCH_CAP } from '@/utils/searchOps';
 import {

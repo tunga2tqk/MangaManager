@@ -171,8 +171,6 @@ const record = useCallback(
       addHistory(opts?.historyAction ?? label, opts?.detail, opts?.historySeries);
     }
 
-    if (__DEV__) console.log('[OPLOG]', label, next.ops.length); // TEMP-OPLOG
-
     return true;
   },
   [addHistory, commitSeriesList, commitPendingOps],
@@ -192,7 +190,6 @@ const undo = useCallback((): boolean => {
   if (undoneOp.historyMode === 'now') {
     addHistory('Đã hoàn tác', undoneOp.label);
   }
-  if (__DEV__) console.log('[OPLOG]', `undo ${undoneOp.label}`, state.ops.length); // TEMP-OPLOG
   return true;
 }, [addHistory, commitSeriesList, commitPendingOps]);
 ```
@@ -216,7 +213,6 @@ const undoAll = useCallback((): boolean => {
   if (nowCount > 0) {
     addHistory(`Đã hoàn tác ${ops.length} thao tác`);
   }
-  if (__DEV__) console.log('[OPLOG]', 'undoAll', 0); // TEMP-OPLOG
   return true;
 }, [addHistory, commitSeriesList, commitPendingOps]);
 ```

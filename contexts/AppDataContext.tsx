@@ -670,7 +670,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
                 setAttributeGroups(restoredGroups);
               }
               addHistory(
-                'Restored from backup',
+                'Đã khôi phục từ bản sao lưu',
                 `Khôi phục ${N} bộ truyện từ Google Sheets (thêm ${A} bộ, xóa ${K} bộ)`,
               );
               setRestoreStatus(`Đã khôi phục ${N} bộ truyện từ backup.`);

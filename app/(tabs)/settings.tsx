@@ -165,27 +165,12 @@ export default function SettingsScreen() {
           text: 'Trộn dữ liệu (Khuyên dùng)',
           onPress: () => {
             const base = getSeriesList();
-            const beforeLen = base.length;
             const mergedResult = mergeImportedSeries(base, importedList, generatedIds);
-            if (__DEV__) {
-              console.log('[TEMP-IMPORT-LOG] Trộn: getSeriesList().length trước =', beforeLen);
-              console.log('[TEMP-IMPORT-LOG] Trộn: merged.length =', mergedResult.list.length);
-              console.log(
-                '[TEMP-IMPORT-LOG] Trộn: added =',
-                mergedResult.added,
-                '| updated =',
-                mergedResult.updated,
-              );
-            }
             const saved = record('Trộn dữ liệu', mergedResult.list, {
               history: true,
               historyAction: 'Imported from file',
               detail: `Trộn ${importedList.length} bộ truyện từ file ${formatName}`,
             });
-            if (__DEV__) {
-              console.log('[TEMP-IMPORT-LOG] Trộn: record trả về =', saved);
-              console.log('[TEMP-IMPORT-LOG] Trộn: getSeriesList().length sau =', getSeriesList().length);
-            }
 
             if (!saved) {
               Alert.alert(
@@ -247,14 +232,6 @@ export default function SettingsScreen() {
 
   const processJsonImport = async (content: string) => {
     const parsedResult = parseImportJson(content);
-    const rawCount = parsedResult.list.length + parsedResult.skipped.length;
-    if (__DEV__) {
-      console.log('[TEMP-IMPORT-LOG] processJsonImport: số mục trong file =', rawCount);
-      console.log('[TEMP-IMPORT-LOG] processJsonImport: số mục sau parse =', parsedResult.list.length);
-      parsedResult.skipped.forEach((s) =>
-        console.log('[TEMP-IMPORT-LOG] processJsonImport: bỏ qua #', s.index, s.name, '—', s.reason),
-      );
-    }
     promptImportAction(parsedResult.list, parsedResult.groups, parsedResult.history, 'JSON', parsedResult.skipped, parsedResult.generatedIds);
   };
 
