@@ -22,11 +22,13 @@ import {
   getDraftOps,
   getGroupLabel,
   groupDraftItemsBySeries,
+  listDraftGroupSeriesIds,
   listDraftItems,
   MAX_DRAFT_GROUPS,
   mergeGroups,
   mergeGroupsState,
   moveSeriesToGroup,
+  nextGroupId,
   normalizeDeferredOps,
   parseDraft,
   relabelGroups,
@@ -38,6 +40,7 @@ import {
   revertSeries,
   revertSeriesInfo,
   revertSpecialChapter,
+  sanitizeDraftGroups,
   serializeDraft,
   seriesComponent,
   touchedDraftItems,
@@ -1021,6 +1024,134 @@ assert(
 assert(
   ttiTouched.chapters.get('tti')?.numbers.has(2) === false,
   'touchedDraftItems: tập không đổi không sáng',
+);
+
+// ---------- nextGroupId / listDraftGroupSeriesIds / sanitizeDraftGroups ----------
+
+assert(nextGroupId(EMPTY_DRAFT_GROUPS) === 'g1', 'nextGroupId: từ rỗng → g1');
+
+const ngMany: DraftGroupsState = {
+  mode: 'groups',
+  groups: [{ id: 'g1' }, { id: 'g2' }, { id: 'g3' }],
+  seriesToGroup: {},
+  activeGroupId: 'g1',
+};
+assert(nextGroupId(ngMany) === 'g4', 'nextGroupId: bỏ qua g1..g3 → g4');
+
+const ngFromSplit = addGroup(EMPTY_DRAFT_GROUPS, 'g1');
+assert(nextGroupId(ngFromSplit) === 'g2', 'nextGroupId: không trùng id nhóm hiện có sau addGroup từ none');
+
+const lgBase = [
+  makeSeries({ id: 'a', totalChapters: 1, chapters: [ch(1)] }),
+  makeSeries({ id: 'b', totalChapters: 1, chapters: [ch(1)] }),
+];
+const lgList = [
+  makeSeries({ id: 'a', totalChapters: 1, chapters: [ch(1, 'owned')] }),
+  makeSeries({ id: 'b', totalChapters: 1, chapters: [ch(1)] }),
+];
+const lgOp = opBetween('lg', 'đổi a', lgBase, lgList, 'deferred');
+const lgGroups: DraftGroupsState = {
+  mode: 'groups',
+  groups: [{ id: 'g1' }, { id: 'g2' }],
+  seriesToGroup: { a: 'g1', b: 'g1' },
+  activeGroupId: 'g1',
+};
+const lgIds = listDraftGroupSeriesIds(lgList, [lgOp], lgGroups, 'g1');
+assert(JSON.stringify(lgIds) === JSON.stringify(['a']), 'listDraftGroupSeriesIds: bộ net-zero bị loại khỏi nhóm');
+
+// Bộ có nhiều mục nháp chỉ đếm một lần.
+const lmBase = [makeSeries({ id: 'm', totalChapters: 1, chapters: [ch(1)] })];
+const lmList = [makeSeries({ id: 'm', name: 'M2', totalChapters: 1, chapters: [ch(1, 'owned')] })];
+const lmOp = opBetween('lm', 'sửa tên + tập', lmBase, lmList, 'deferred');
+const lmGroups: DraftGroupsState = {
+  mode: 'groups',
+  groups: [{ id: 'g1' }, { id: 'g2' }],
+  seriesToGroup: { m: 'g1' },
+  activeGroupId: 'g1',
+};
+assert(listDraftGroupSeriesIds(lmList, [lmOp], lmGroups, 'g1').length === 1, 'listDraftGroupSeriesIds: nhiều mục một bộ chỉ đếm một bộ');
+
+// sanitize: mode none giữ nguyên.
+assert(
+  sanitizeDraftGroups([makeSeries({ id: 'x' })], [], EMPTY_DRAFT_GROUPS).mode === 'none',
+  'sanitize: mode none giữ nguyên',
+);
+
+// sanitize: activeGroupId rỗng → chọn nhóm đầu.
+const svList = [makeSeries({ id: 's1' }), makeSeries({ id: 's2' })];
+const svGroups: DraftGroupsState = {
+  mode: 'groups',
+  groups: [{ id: 'g1' }, { id: 'g2' }],
+  seriesToGroup: {},
+  activeGroupId: null,
+};
+const svSan = sanitizeDraftGroups(svList, [], svGroups);
+assert(svSan.mode === 'groups' && svSan.activeGroupId === 'g1', 'sanitize: activeGroupId rỗng → nhóm đầu');
+
+// sanitize: bỏ bộ không còn tồn tại (không trong list, không trong nháp).
+const ssList = [makeSeries({ id: 'keep' })];
+const ssGroups: DraftGroupsState = {
+  mode: 'groups',
+  groups: [{ id: 'g1' }, { id: 'g2' }],
+  seriesToGroup: { gone: 'g1', keep: 'g2' },
+  activeGroupId: 'g1',
+};
+const ssSan = sanitizeDraftGroups(ssList, [], ssGroups);
+assert(
+  ssSan.seriesToGroup.gone === undefined && ssSan.seriesToGroup.keep === 'g2',
+  'sanitize: bỏ bộ không còn tồn tại',
+);
+
+// sanitize: bộ bị xóa (còn nháp xóa) vẫn giữ nhóm.
+const sdBase = [makeSeries({ id: 'gone' })];
+const sdList: MangaSeries[] = [];
+const sdOp = opBetween('sd', 'xóa', sdBase, sdList, 'deferred');
+const sdGroups: DraftGroupsState = {
+  mode: 'groups',
+  groups: [{ id: 'g1' }, { id: 'g2' }],
+  seriesToGroup: { gone: 'g1' },
+  activeGroupId: 'g1',
+};
+assert(
+  sanitizeDraftGroups(sdList, [sdOp], sdGroups).seriesToGroup.gone === 'g1',
+  'sanitize: bộ bị xóa (còn nháp) vẫn giữ nhóm',
+);
+
+// sanitize: cụm cha-con bị tách nhóm → về không chia.
+const sbBase = [
+  makeSeries({ id: 'p', totalChapters: 1, chapters: [ch(1)] }),
+  makeSeries({ id: 'c', parentId: 'p', totalChapters: 1, chapters: [ch(1)] }),
+];
+const sbList = [
+  makeSeries({ id: 'p', totalChapters: 1, chapters: [ch(1, 'owned')] }),
+  makeSeries({ id: 'c', parentId: 'p', totalChapters: 1, chapters: [ch(1, 'owned')] }),
+];
+const sbOp = opBetween('sb', 'đổi cả hai', sbBase, sbList, 'deferred');
+const sbGroups: DraftGroupsState = {
+  mode: 'groups',
+  groups: [{ id: 'g1' }, { id: 'g2' }],
+  seriesToGroup: { p: 'g1', c: 'g2' },
+  activeGroupId: 'g1',
+};
+const sbSan = sanitizeDraftGroups(sbList, [sbOp], sbGroups);
+assert(sbSan.mode === 'none' && sbSan.groups.length === 0, 'sanitize: cụm cha-con tách nhóm → về không chia');
+
+// Mô phỏng startSplitGroups ở mức hàm thuần: addGroup từ none + gán mọi bộ có nháp vào nhóm I.
+const splitBase = [makeSeries({ id: 's1' }), makeSeries({ id: 's2' })];
+const splitList = [makeSeries({ id: 's1', name: 'S1b' }), makeSeries({ id: 's2', name: 'S2b' })];
+const splitOp = opBetween('split', 'sửa', splitBase, splitList, 'deferred');
+let splitGroups = addGroup(EMPTY_DRAFT_GROUPS, 'g1');
+const splitSeriesToGroup = { ...splitGroups.seriesToGroup };
+for (const item of listDraftItems(splitList, [splitOp])) splitSeriesToGroup[item.seriesId] = 'g1';
+splitGroups = { ...splitGroups, seriesToGroup: splitSeriesToGroup, activeGroupId: 'g1' };
+assert(splitGroups.mode === 'groups' && splitGroups.groups.length === 2, 'chia nhóm: addGroup từ none tạo 2 nhóm');
+assert(
+  splitGroups.seriesToGroup.s1 === 'g1' && splitGroups.seriesToGroup.s2 === 'g1',
+  'chia nhóm: mọi bộ có nháp vào nhóm I',
+);
+assert(
+  getGroupLabel(splitGroups, 'g1') === 'I' && getGroupLabel(splitGroups, 'g1-2') === 'II',
+  'chia nhóm: nhãn I, II',
 );
 
 console.log(`\n${passed} passed, ${failed} failed`);

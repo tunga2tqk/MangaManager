@@ -18,7 +18,7 @@ import {
 import { buildRestoreList, parseImportJson, resolveRestoredHistory } from '@/utils/importOps';
 import { HISTORY_MAX, trimHistory } from '@/utils/historyOps';
 import type { ChangeSummary, PendingOp, SeriesChange, TouchedByDeferred } from '@/utils/opLog';
-import type { DraftItem } from '@/utils/draftOps';
+import type { DraftItem, DraftGroupsState } from '@/utils/draftOps';
 import { makeBackupFileName } from '@/utils/exportFileName';
 import { classifySheetsResponse, interpretBackupResponse, isRestorePayloadOk } from '@/utils/sheetsResponse';
 
@@ -59,6 +59,14 @@ interface AppDataContextValue {
   exitDraftIfEmpty: () => void;
   revertDraftItem: (item: DraftItem) => void;
   revertDraftSeries: (seriesId: string) => { affectedSeriesIds: string[] };
+  draftGroups: DraftGroupsState;
+  startSplitGroups: () => void;
+  addDraftGroup: () => boolean;
+  setActiveDraftGroup: (id: string) => void;
+  moveDraftSeriesToGroup: (seriesId: string, groupId: string) => { movedCount: number };
+  mergeDraftGroups: (fromId: string, intoId: string) => void;
+  removeDraftGroup: (groupId: string) => void;
+  applyDraftGroup: (groupId: string) => void;
   flushNow: () => Promise<void>;
   getSeriesList: () => MangaSeries[];
   beginSession: () => void;
@@ -235,6 +243,15 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     exitDraftIfEmpty,
     revertDraftItem,
     revertDraftSeries,
+    draftGroups,
+    startSplitGroups,
+    addDraftGroup,
+    setActiveDraftGroup,
+    moveDraftSeriesToGroup,
+    mergeDraftGroups,
+    removeDraftGroup,
+    applyDraftGroup,
+
     flushNow,
     getSeriesList,
     beginSession,
@@ -719,6 +736,15 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     exitDraftIfEmpty,
     revertDraftItem,
     revertDraftSeries,
+    draftGroups,
+    startSplitGroups,
+    addDraftGroup,
+    setActiveDraftGroup,
+    moveDraftSeriesToGroup,
+    mergeDraftGroups,
+    removeDraftGroup,
+    applyDraftGroup,
+
     flushNow,
     getSeriesList,
     beginSession,

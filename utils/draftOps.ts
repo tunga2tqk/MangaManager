@@ -267,6 +267,24 @@ export function countDraftByGroup(
   return counts;
 }
 
+/** Danh sách id bộ (không trùng) đang có mục nháp trong một nhóm, theo listDraftItems. */
+export function listDraftGroupSeriesIds(
+  list: MangaSeries[],
+  ops: PendingOp[],
+  g: DraftGroupsState,
+  groupId: string,
+): string[] {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const item of listDraftItems(list, ops)) {
+    if (g.seriesToGroup[item.seriesId] === groupId && !seen.has(item.seriesId)) {
+      seen.add(item.seriesId);
+      ids.push(item.seriesId);
+    }
+  }
+  return ids;
+}
+
 // ---------- 1b. Mô tả mục nháp & nhóm theo bộ ----------
 
 const STATUS_LABEL: Record<ChapterStatus, string> = {
@@ -409,6 +427,14 @@ export function groupDraftItemsBySeries(
 export function getGroupLabel(g: DraftGroupsState, groupId: string): string | null {
   const idx = g.groups.findIndex((x) => x.id === groupId);
   return idx >= 0 && idx < ROMAN.length ? ROMAN[idx] : null;
+}
+
+/** Sinh id nhóm mới ổn định (g1, g2, …), không trùng id nhóm hiện có. */
+export function nextGroupId(g: DraftGroupsState): string {
+  const existing = new Set(g.groups.map((x) => x.id));
+  let n = 1;
+  while (existing.has('g' + n)) n += 1;
+  return 'g' + n;
 }
 
 export function addGroup(g: DraftGroupsState, newId: string): DraftGroupsState {
@@ -582,6 +608,35 @@ export function validateGroups(
     }
   }
   return violations;
+}
+
+/**
+ * Vệ sinh nhóm nháp khi khôi phục từ file: bỏ seriesToGroup của bộ không còn tồn tại
+ * (không trong list hiện tại, không nằm trong nháp xóa), đánh số lại nhãn, chọn lại
+ * activeGroupId hợp lệ, và nếu cụm cha-con bị tách nhóm (validateGroups báo lỗi) thì
+ * về "không chia". Không mutate input.
+ */
+export function sanitizeDraftGroups(
+  list: MangaSeries[],
+  ops: PendingOp[],
+  g: DraftGroupsState,
+): DraftGroupsState {
+  if (g.mode !== 'groups') return g;
+  const listIds = new Set(list.map((s) => s.id));
+  const draftIds = new Set(netChanges(draftOps(ops)).map((c) => c.id));
+  const seriesToGroup: Record<string, string> = {};
+  for (const [sid, gid] of Object.entries(g.seriesToGroup)) {
+    if (listIds.has(sid) || draftIds.has(sid)) seriesToGroup[sid] = gid;
+  }
+  const relabeled = relabelGroups({ ...g, seriesToGroup });
+  if (relabeled.mode !== 'groups') return relabeled;
+  let activeGroupId = relabeled.activeGroupId;
+  if (!relabeled.groups.some((x) => x.id === activeGroupId)) {
+    activeGroupId = relabeled.groups[0]?.id ?? null;
+  }
+  const sanitized = { ...relabeled, activeGroupId };
+  if (validateGroups(list, ops, sanitized).length > 0) return EMPTY_DRAFT_GROUPS;
+  return sanitized;
 }
 
 

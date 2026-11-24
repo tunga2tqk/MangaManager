@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useCallback, useMemo } from 'react';
-import { Alert, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Alert, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { GRID_PADDING } from '@/constants/layout';
@@ -8,8 +8,12 @@ import { useAppData } from '@/contexts/AppDataContext';
 import { PENDING_GOLD, styles } from '@/styles/homeStyles';
 import type { MangaSeries } from '@/types';
 import {
+  countDraftByGroup,
   describeDraftItem,
+  getGroupLabel,
   groupDraftItemsBySeries,
+  listDraftGroupSeriesIds,
+  MAX_DRAFT_GROUPS,
   seriesComponent,
   type DraftItem,
   type DraftSeriesGroup,
@@ -66,12 +70,14 @@ const DraftGroupCard = React.memo(function DraftGroupCard({
   seriesList,
   onRemoveItem,
   onRemoveSeries,
+  onMoveSeries,
 }: {
   group: DraftSeriesGroup;
   baseList: MangaSeries[];
   seriesList: MangaSeries[];
   onRemoveItem: (item: DraftItem) => void;
   onRemoveSeries: (seriesId: string, name: string) => void;
+  onMoveSeries?: () => void;
 }) {
   const removable = group.kind !== 'created' && group.kind !== 'deleted';
   return (
@@ -102,6 +108,16 @@ const DraftGroupCard = React.memo(function DraftGroupCard({
         );
       })}
 
+      {onMoveSeries ? (
+        <Pressable
+          style={dpStyles.moveSeriesButton}
+          onPress={onMoveSeries}
+          accessibilityLabel="Chuyển sang nhóm">
+          <Ionicons name="swap-horizontal-outline" size={16} color="#6366f1" />
+          <Text style={dpStyles.moveSeriesText}>Chuyển sang nhóm…</Text>
+        </Pressable>
+      ) : null}
+
       <Pressable
         style={dpStyles.removeSeriesButton}
         onPress={() => onRemoveSeries(group.seriesId, group.name)}
@@ -129,12 +145,46 @@ export default function DraftPanel({ visible, onClose }: DraftPanelProps) {
     revertDraftSeries,
     exitDraftApply,
     exitDraftDiscard,
+    draftGroups,
+    startSplitGroups,
+    addDraftGroup,
+    setActiveDraftGroup,
+    moveDraftSeriesToGroup,
+    mergeDraftGroups,
+    removeDraftGroup,
+    applyDraftGroup,
   } = useAppData();
+
+  const [picker, setPicker] = useState<{
+    title: string;
+    groups: { id: string; label: string }[];
+    onPick: (id: string) => void;
+  } | null>(null);
 
   const groups = useMemo(
     () => groupDraftItemsBySeries(baseList, seriesList, draftItems),
     [baseList, seriesList, draftItems],
   );
+
+  const groupCounts = useMemo(
+    () => (draftGroups.mode === 'groups' ? countDraftByGroup(seriesList, pendingOps, draftGroups) : {}),
+    [seriesList, pendingOps, draftGroups],
+  );
+
+  const activeGroupId = draftGroups.mode === 'groups' ? draftGroups.activeGroupId : null;
+
+  const activeGroupSeriesIds = useMemo(
+    () =>
+      draftGroups.mode === 'groups' && activeGroupId
+        ? listDraftGroupSeriesIds(seriesList, pendingOps, draftGroups, activeGroupId)
+        : [],
+    [seriesList, pendingOps, draftGroups, activeGroupId],
+  );
+
+  const visibleGroups = useMemo(() => {
+    if (draftGroups.mode !== 'groups' || !activeGroupId) return groups;
+    return groups.filter((g) => draftGroups.seriesToGroup[g.seriesId] === activeGroupId);
+  }, [groups, draftGroups, activeGroupId]);
 
   const nameOf = useCallback(
     (id: string) =>
@@ -173,23 +223,93 @@ export default function DraftPanel({ visible, onClose }: DraftPanelProps) {
   );
 
   const handleTurnOff = useCallback(() => {
-    Alert.alert('Tắt chế độ Nháp', `Còn ${countDraft} mục nháp chưa chốt. Bạn muốn làm gì?`, [
+    const groupNote = draftGroups.mode === 'groups' ? ` trong ${draftGroups.groups.length} nhóm` : '';
+    Alert.alert('Tắt chế độ Nháp', `Còn ${countDraft} mục nháp${groupNote} chưa chốt. Bạn muốn làm gì?`, [
       { text: 'Áp dụng', onPress: applyAndClose },
       { text: 'Xóa nháp', style: 'destructive', onPress: discardAndClose },
       { text: 'Hủy', style: 'cancel' },
     ]);
-  }, [countDraft, applyAndClose, discardAndClose]);
+  }, [countDraft, draftGroups, applyAndClose, discardAndClose]);
 
   const handleDiscardAll = useCallback(() => {
-    Alert.alert('Xóa tất cả nháp', `${countDraft} mục sẽ bị bỏ.`, [
+    const groupNote = draftGroups.mode === 'groups' ? ` trong ${draftGroups.groups.length} nhóm` : '';
+    Alert.alert('Xóa tất cả nháp', `${countDraft} mục${groupNote} sẽ bị bỏ.`, [
       { text: 'Hủy', style: 'cancel' },
       { text: 'Xóa tất cả', style: 'destructive', onPress: discardAndClose },
     ]);
-  }, [countDraft, discardAndClose]);
+  }, [countDraft, draftGroups, discardAndClose]);
+
+  const handleSplit = useCallback(() => startSplitGroups(), [startSplitGroups]);
+
+  const handleAddGroup = useCallback(() => {
+    if (!addDraftGroup()) Alert.alert('Không thể thêm', 'Tối đa 5 nhóm.');
+  }, [addDraftGroup]);
+
+  const openMovePicker = useCallback(
+    (seriesId: string, name: string) => {
+      const currentGid = draftGroups.seriesToGroup[seriesId];
+      const options = draftGroups.groups
+        .filter((grp) => grp.id !== currentGid)
+        .map((grp) => ({ id: grp.id, label: getGroupLabel(draftGroups, grp.id) ?? grp.id }));
+      setPicker({
+        title: `Chuyển "${name}" sang nhóm`,
+        groups: options,
+        onPick: (targetId) => {
+          setPicker(null);
+          const { movedCount } = moveDraftSeriesToGroup(seriesId, targetId);
+          if (movedCount > 1) {
+            Alert.alert(
+              'Đã chuyển nhóm',
+              `Đã chuyển ${movedCount} bộ sang nhóm ${getGroupLabel(draftGroups, targetId) ?? targetId} (do liên quan cha-con).`,
+            );
+          }
+        },
+      });
+    },
+    [draftGroups, moveDraftSeriesToGroup],
+  );
+
+  const openMergePicker = useCallback(
+    (sourceId: string) => {
+      const options = draftGroups.groups
+        .filter((grp) => grp.id !== sourceId)
+        .map((grp) => ({ id: grp.id, label: getGroupLabel(draftGroups, grp.id) ?? grp.id }));
+      setPicker({
+        title: 'Gộp vào nhóm',
+        groups: options,
+        onPick: (targetId) => {
+          setPicker(null);
+          mergeDraftGroups(sourceId, targetId);
+        },
+      });
+    },
+    [draftGroups, mergeDraftGroups],
+  );
+
+  const handleApplyActiveGroup = useCallback(() => {
+    if (activeGroupId) applyDraftGroup(activeGroupId);
+  }, [activeGroupId, applyDraftGroup]);
+
+  const handleRemoveActiveGroup = useCallback(() => {
+    if (!activeGroupId) return;
+    const n = activeGroupSeriesIds.length;
+    const m = groupCounts[activeGroupId] ?? 0;
+    if (n === 0 && m === 0) {
+      removeDraftGroup(activeGroupId);
+      return;
+    }
+    Alert.alert('Xóa nhóm', `${n} bộ, ${m} thay đổi sẽ bị bỏ.`, [
+      { text: 'Hủy', style: 'cancel' },
+      { text: 'Xóa nhóm', style: 'destructive', onPress: () => removeDraftGroup(activeGroupId) },
+    ]);
+  }, [activeGroupId, activeGroupSeriesIds, groupCounts, removeDraftGroup]);
+
+  const activeEmpty = activeGroupSeriesIds.length === 0;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={onClose}>
-      <SafeAreaView style={styles.fullscreenModal}>
+    <>
+      <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={onClose}>
+        <SafeAreaView style={styles.fullscreenModal}>
         <View style={dpStyles.header}>
           <Pressable style={dpStyles.backButton} onPress={onClose} hitSlop={8} accessibilityLabel="Quay lại">
             <Ionicons name="arrow-back" size={24} color="#1e293b" />
@@ -202,6 +322,72 @@ export default function DraftPanel({ visible, onClose }: DraftPanelProps) {
           </Pressable>
         </View>
 
+        {draftGroups.mode === 'none' && groups.length > 0 ? (
+          <Pressable style={dpStyles.splitButton} onPress={handleSplit} accessibilityLabel="Chia nhóm">
+            <Ionicons name="git-branch-outline" size={18} color="#6366f1" />
+            <Text style={dpStyles.splitButtonText}>Chia nhóm</Text>
+          </Pressable>
+        ) : null}
+
+        {draftGroups.mode === 'groups' ? (
+          <View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={dpStyles.chipBar}
+              contentContainerStyle={dpStyles.chipBarContent}>
+              {draftGroups.groups.map((grp) => {
+                const label = getGroupLabel(draftGroups, grp.id) ?? grp.id;
+                const count = groupCounts[grp.id] ?? 0;
+                const active = draftGroups.activeGroupId === grp.id;
+                return (
+                  <Pressable
+                    key={grp.id}
+                    style={[dpStyles.chip, active && dpStyles.chipActive]}
+                    onPress={() => setActiveDraftGroup(grp.id)}
+                    accessibilityLabel={`Nhóm ${label}`}>
+                    <Text style={[dpStyles.chipText, active && dpStyles.chipTextActive]}>
+                      {label} ({count})
+                    </Text>
+                  </Pressable>
+                );
+              })}
+              {draftGroups.groups.length < MAX_DRAFT_GROUPS ? (
+                <Pressable style={[dpStyles.chip, dpStyles.chipAdd]} onPress={handleAddGroup} accessibilityLabel="Thêm nhóm">
+                  <Text style={dpStyles.chipAddText}>+ Thêm nhóm</Text>
+                </Pressable>
+              ) : null}
+            </ScrollView>
+
+            <View style={dpStyles.groupActions}>
+              <Text style={dpStyles.groupActionsLabel} numberOfLines={1}>
+                Nhóm {activeGroupId ? getGroupLabel(draftGroups, activeGroupId) ?? '' : ''}
+              </Text>
+              <View style={dpStyles.groupActionRow}>
+                {!activeEmpty ? (
+                  <Pressable
+                    style={[dpStyles.groupActionBtn, dpStyles.groupActionApply]}
+                    onPress={handleApplyActiveGroup}>
+                    <Text style={dpStyles.groupActionApplyText}>Áp dụng nhóm này</Text>
+                  </Pressable>
+                ) : null}
+                {!activeEmpty ? (
+                  <Pressable
+                    style={dpStyles.groupActionBtn}
+                    onPress={() => activeGroupId && openMergePicker(activeGroupId)}>
+                    <Text style={dpStyles.groupActionText}>Gộp vào nhóm khác…</Text>
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  style={[dpStyles.groupActionBtn, dpStyles.groupActionDelete]}
+                  onPress={handleRemoveActiveGroup}>
+                  <Text style={dpStyles.groupActionDeleteText}>Xóa nhóm</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        ) : null}
+
         {groups.length === 0 ? (
           <View style={dpStyles.emptyWrap}>
             <Ionicons name="document-text-outline" size={48} color="#cbd5e1" />
@@ -211,8 +397,11 @@ export default function DraftPanel({ visible, onClose }: DraftPanelProps) {
           <FlatList
             style={{ flex: 1 }}
             contentContainerStyle={dpStyles.listContent}
-            data={groups}
+            data={visibleGroups}
             keyExtractor={(g) => g.seriesId}
+            ListEmptyComponent={
+              visibleGroups.length === 0 ? <Text style={dpStyles.emptyText}>Nhóm này chưa có bộ nào</Text> : undefined
+            }
             renderItem={({ item }) => (
               <DraftGroupCard
                 group={item}
@@ -220,6 +409,9 @@ export default function DraftPanel({ visible, onClose }: DraftPanelProps) {
                 seriesList={seriesList}
                 onRemoveItem={handleRemoveItem}
                 onRemoveSeries={handleRemoveSeries}
+                onMoveSeries={
+                  draftGroups.mode === 'groups' ? () => openMovePicker(item.seriesId, item.name) : undefined
+                }
               />
             )}
           />
@@ -235,6 +427,23 @@ export default function DraftPanel({ visible, onClose }: DraftPanelProps) {
         </View>
       </SafeAreaView>
     </Modal>
+
+    <Modal visible={picker !== null} animationType="fade" transparent onRequestClose={() => setPicker(null)}>
+      <Pressable style={dpStyles.pickerBackdrop} onPress={() => setPicker(null)}>
+        <Pressable style={dpStyles.pickerSheet} onPress={() => {}}>
+          <Text style={dpStyles.pickerTitle}>{picker?.title}</Text>
+          {picker?.groups.map((opt) => (
+            <Pressable key={opt.id} style={dpStyles.pickerRow} onPress={() => picker.onPick(opt.id)}>
+              <Text style={dpStyles.pickerRowText}>Nhóm {opt.label}</Text>
+            </Pressable>
+          ))}
+          <Pressable style={dpStyles.pickerCancel} onPress={() => setPicker(null)}>
+            <Text style={dpStyles.pickerCancelText}>Hủy</Text>
+          </Pressable>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  </>
   );
 }
 
@@ -415,6 +624,180 @@ const dpStyles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: '#dc2626',
+  },
+  splitButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 44,
+    marginHorizontal: GRID_PADDING,
+    marginTop: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#c7d2fe',
+    backgroundColor: '#eef2ff',
+  },
+  splitButtonText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#4338ca',
+  },
+  chipBar: {
+    flexGrow: 0,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
+  },
+  chipBarContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: GRID_PADDING,
+    paddingVertical: 10,
+  },
+  chip: {
+    minHeight: 44,
+    minWidth: 64,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    backgroundColor: '#f8fafc',
+  },
+  chipActive: {
+    backgroundColor: '#eef2ff',
+    borderColor: '#6366f1',
+  },
+  chipText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  chipTextActive: {
+    color: '#4338ca',
+  },
+  chipAdd: {
+    backgroundColor: '#ffffff',
+    borderStyle: 'dashed',
+  },
+  chipAddText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#6366f1',
+  },
+  groupActions: {
+    paddingHorizontal: GRID_PADDING,
+    paddingVertical: 10,
+    backgroundColor: '#f8fafc',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
+  },
+  groupActionsLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#475569',
+    marginBottom: 8,
+  },
+  groupActionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  groupActionBtn: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    backgroundColor: '#ffffff',
+  },
+  groupActionApply: {
+    backgroundColor: '#16a34a',
+    borderColor: '#16a34a',
+  },
+  groupActionText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  groupActionApplyText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  groupActionDelete: {
+    backgroundColor: '#fee2e2',
+    borderColor: '#fca5a5',
+  },
+  groupActionDeleteText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#dc2626',
+  },
+  moveSeriesButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 44,
+    marginTop: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#c7d2fe',
+    backgroundColor: '#eef2ff',
+  },
+  moveSeriesText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#4338ca',
+  },
+  pickerBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    justifyContent: 'center',
+    padding: GRID_PADDING,
+  },
+  pickerSheet: {
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    padding: 16,
+  },
+  pickerTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1e293b',
+    marginBottom: 8,
+  },
+  pickerRow: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+  },
+  pickerRowText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  pickerCancel: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
+    borderRadius: 8,
+    backgroundColor: '#f1f5f9',
+  },
+  pickerCancelText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#475569',
   },
 });
 

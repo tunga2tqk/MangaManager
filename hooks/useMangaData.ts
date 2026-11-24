@@ -39,18 +39,29 @@ import {
 } from '@/utils/opLog';
 import { HISTORY_MAX, trimHistory } from '@/utils/historyOps';
 import {
+  addGroup as addDraftGroupState,
   applyAll,
+  applyGroup,
+  assignSeriesToGroup,
   baseListOf,
   countDraft as countDraftItems,
   EMPTY_DRAFT_GROUPS,
+  getGroupLabel,
+  listDraftGroupSeriesIds,
   listDraftItems,
+  MAX_DRAFT_GROUPS,
+  mergeGroups,
+  moveSeriesToGroup,
+  nextGroupId,
   normalizeDeferredOps,
   parseDraft,
+  removeGroupAndRevert,
   revertAll,
   revertChapter,
   revertSeries,
   revertSeriesInfo,
   revertSpecialChapter,
+  sanitizeDraftGroups,
   serializeDraft,
   seriesComponent,
   touchedDraftItems,
@@ -149,8 +160,12 @@ export function useMangaData() {
         setPendingOps(parsedDraft.ops);
         draftModeRef.current = parsedDraft.draftMode;
         setDraftMode(parsedDraft.draftMode);
-        draftGroupsRef.current = parsedDraft.groups;
-        setDraftGroups(parsedDraft.groups);
+        // Vệ sinh nhóm nháp khi khôi phục: bỏ bộ không còn tồn tại, hỏng thì về không chia.
+        const restoredGroups = parsedDraft.draftMode
+          ? sanitizeDraftGroups(seriesListRef.current, parsedDraft.ops, parsedDraft.groups)
+          : EMPTY_DRAFT_GROUPS;
+        draftGroupsRef.current = restoredGroups;
+        setDraftGroups(restoredGroups);
         sessionBaseRef.current = parsedDraft.ops.length;
         setSessionBase(parsedDraft.ops.length);
       } catch (e) {
@@ -300,6 +315,27 @@ export function useMangaData() {
         nextOps = normalized;
       }
       commitPendingOps(nextOps);
+
+      // Chia nhóm: bộ lần đầu có mục nháp (sau op này) gán theo quy tắc (cụm cha-con / activeGroupId).
+      if (draftModeRef.current && historyMode === 'deferred' && draftGroupsRef.current.mode === 'groups') {
+        const beforeIds = new Set(listDraftItems(cur, prev).map((i) => i.seriesId));
+        const newIds: string[] = [];
+        const seen = new Set<string>();
+        for (const item of listDraftItems(after, nextOps)) {
+          if (!beforeIds.has(item.seriesId) && !seen.has(item.seriesId)) {
+            seen.add(item.seriesId);
+            newIds.push(item.seriesId);
+          }
+        }
+        if (newIds.length > 0) {
+          let groups = draftGroupsRef.current;
+          for (const id of newIds) {
+            groups = assignSeriesToGroup(after, nextOps, groups, id);
+          }
+          draftGroupsRef.current = groups;
+          setDraftGroups(groups);
+        }
+      }
 
       if (historyMode === 'now') {
         addHistory(opts?.historyAction ?? label, opts?.detail, opts?.historySeries);
@@ -470,6 +506,108 @@ export function useMangaData() {
       return { affectedSeriesIds };
     },
     [commitSeriesList, commitPendingOps, flushNow],
+  );
+
+  /** Bắt đầu chia nhóm từ 'none': tạo nhóm I, II và gán mọi bộ đang có nháp vào nhóm I. */
+  const startSplitGroups = useCallback(() => {
+    if (!draftModeRef.current) return;
+    if (draftGroupsRef.current.mode !== 'none') return;
+    const id = nextGroupId(draftGroupsRef.current);
+    const list = seriesListRef.current;
+    const ops = pendingOpsRef.current;
+    let next = addDraftGroupState(draftGroupsRef.current, id);
+    const seriesToGroup = { ...next.seriesToGroup };
+    for (const item of listDraftItems(list, ops)) {
+      seriesToGroup[item.seriesId] = id;
+    }
+    next = { ...next, seriesToGroup, activeGroupId: id };
+    draftGroupsRef.current = next;
+    setDraftGroups(next);
+    void flushNow();
+  }, [flushNow]);
+
+  /** Thêm nhóm mới (tối đa 5); nhóm mới thành nhóm đang chọn. Trả false nếu đã đủ 5. */
+  const addDraftGroup = useCallback((): boolean => {
+    const g = draftGroupsRef.current;
+    if (g.mode !== 'groups' || g.groups.length >= MAX_DRAFT_GROUPS) return false;
+    const next = addDraftGroupState(g, nextGroupId(g));
+    draftGroupsRef.current = next;
+    setDraftGroups(next);
+    void flushNow();
+    return true;
+  }, [flushNow]);
+
+  /** Đặt nhóm đang chọn. */
+  const setActiveDraftGroup = useCallback((id: string) => {
+    const g = draftGroupsRef.current;
+    if (g.mode !== 'groups' || !g.groups.some((x) => x.id === id)) return;
+    const next = { ...g, activeGroupId: id };
+    draftGroupsRef.current = next;
+    setDraftGroups(next);
+    void flushNow();
+  }, [flushNow]);
+
+  /** Chuyển bộ (cả cụm cha-con) sang nhóm; trả số bộ bị kéo theo. */
+  const moveDraftSeriesToGroup = useCallback(
+    (seriesId: string, groupId: string): { movedCount: number } => {
+      const list = seriesListRef.current;
+      const ops = pendingOpsRef.current;
+      const g = draftGroupsRef.current;
+      if (g.mode !== 'groups') return { movedCount: 0 };
+      const comp = seriesComponent(list, ops, seriesId);
+      const movedCount = comp.length > 0 ? comp.length : 1;
+      const next = moveSeriesToGroup(list, ops, g, seriesId, groupId);
+      draftGroupsRef.current = next;
+      setDraftGroups(next);
+      void flushNow();
+      return { movedCount };
+    },
+    [flushNow],
+  );
+
+  /** Gộp nhóm fromId vào intoId; nhãn tự đánh số lại. */
+  const mergeDraftGroups = useCallback((fromId: string, intoId: string) => {
+    const next = mergeGroups(draftGroupsRef.current, fromId, intoId);
+    draftGroupsRef.current = next;
+    setDraftGroups(next);
+    void flushNow();
+  }, [flushNow]);
+
+  /** Xóa nhóm + hoàn nguyên mọi mục nháp của nhóm (giữ ảnh); còn 1 nhóm thì về 'none'. */
+  const removeDraftGroup = useCallback(
+    (groupId: string) => {
+      const list = seriesListRef.current;
+      const ops = pendingOpsRef.current;
+      const result = removeGroupAndRevert(list, ops, draftGroupsRef.current, groupId);
+      commitSeriesList(result.list);
+      commitPendingOps(result.ops);
+      draftGroupsRef.current = result.groups;
+      setDraftGroups(result.groups);
+      void flushNow();
+    },
+    [commitSeriesList, commitPendingOps, flushNow],
+  );
+
+  /** Áp dụng một nhóm (nháp vẫn bật); nhóm rỗng thì không làm gì. Ghi một mục lịch sử. */
+  const applyDraftGroup = useCallback(
+    (groupId: string) => {
+      const list = seriesListRef.current;
+      const ops = pendingOpsRef.current;
+      const g = draftGroupsRef.current;
+      if (listDraftGroupSeriesIds(list, ops, g, groupId).length === 0) return;
+      const label = getGroupLabel(g, groupId) ?? groupId;
+      const result = applyGroup(list, ops, g, groupId);
+      commitPendingOps(result.ops);
+      const summary = summarizePendingOps(result.applied);
+      addHistory(
+        'Đã áp dụng nhóm nháp',
+        `Nhóm ${label}: +${summary.added} / −${summary.removed} / ~${summary.modified}`,
+      );
+      draftGroupsRef.current = result.groups;
+      setDraftGroups(result.groups);
+      void flushNow();
+    },
+    [commitPendingOps, addHistory, flushNow],
   );
 
   const beginSession = useCallback(() => {
@@ -662,6 +800,14 @@ export function useMangaData() {
     exitDraftIfEmpty,
     revertDraftItem,
     revertDraftSeries,
+    draftGroups,
+    startSplitGroups,
+    addDraftGroup,
+    setActiveDraftGroup,
+    moveDraftSeriesToGroup,
+    mergeDraftGroups,
+    removeDraftGroup,
+    applyDraftGroup,
     pendingOps,
     pendingSummary,
     pendingNetChanges,

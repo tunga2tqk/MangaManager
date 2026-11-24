@@ -81,6 +81,7 @@ export default function HomeScreen() {
     flushNow,
     draftMode,
     countDraft,
+    draftGroups,
     setDraftModeOn,
     exitDraftApply,
     exitDraftDiscard,
@@ -1549,6 +1550,19 @@ export default function HomeScreen() {
           onPress={handleToggleDraft}
           accessibilityLabel="Nháp">
           <Ionicons name="create-outline" size={18} color={draftMode ? '#b45309' : '#6366f1'} />
+          {draftMode && draftGroups.mode === 'groups' ? (
+            <View
+              style={{
+                position: 'absolute',
+                top: 4,
+                right: 4,
+                width: 8,
+                height: 8,
+                borderRadius: 4,
+                backgroundColor: PENDING_GOLD,
+              }}
+            />
+          ) : null}
           <Text
             style={[styles.draftButtonText, draftMode && { color: '#b45309' }]}
             numberOfLines={1}
