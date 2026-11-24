@@ -7,6 +7,8 @@ import {
   netChanges,
   type PendingOp,
   type SeriesChange,
+  type TouchedByDeferred,
+  type TouchedChapters,
 } from '@/utils/opLog';
 
 /**
@@ -143,6 +145,65 @@ function revertSpecialList(current: SpecialChapter[], before: SpecialChapter[], 
 
 export function getDraftOps(ops: PendingOp[]): PendingOp[] {
   return ops.filter((op) => op.historyMode === 'deferred');
+}
+
+/**
+ * Loại các op deferred có hiệu ứng ròng bằng 0 so với bản gốc (ví dụ chỉnh +1 rồi −1,
+ * đổi rồi hoàn lại, tạo rồi xóa, xóa rồi thêm lại giống hệt). Mô hình A: dữ liệu thật
+ * đã đổi ngay nên khi ròng = 0 thì bỏ các op này là an toàn và KHÔNG ghi mục lịch sử.
+ * Giữ nguyên op 'now'/'none' (không thuộc nháp); nháp còn lại được gộp mỗi bộ thành
+ * một op (before = trước nháp, after = hiện tại, giữ at/label sớm nhất). Idempotent,
+ * không mutate input.
+ */
+export function normalizeDeferredOps(ops: PendingOp[]): PendingOp[] {
+  const deferred = draftOps(ops);
+  const nonDeferred = ops.filter((op) => op.historyMode !== 'deferred');
+  if (deferred.length === 0) return ops;
+
+  const earliestAt = new Map<string, number>();
+  const earliestLabel = new Map<string, string>();
+  for (const op of deferred) {
+    for (const c of op.changes) {
+      const prev = earliestAt.get(c.id);
+      if (prev === undefined || op.at < prev) {
+        earliestAt.set(c.id, op.at);
+        earliestLabel.set(c.id, op.label);
+      }
+    }
+  }
+
+  const rebuilt = netChanges(deferred).map((c) => ({
+    id: 'draft-' + c.id,
+    label: earliestLabel.get(c.id) ?? 'Nháp',
+    at: earliestAt.get(c.id) ?? 0,
+    historyMode: 'deferred' as const,
+    changes: [c],
+  }));
+
+  return [...nonDeferred, ...rebuilt];
+}
+
+/**
+ * Tập hợp những bộ/tập đang THẬT SỰ có mục nháp, suy trực tiếp từ listDraftItems
+ * (cùng nguồn với "Nháp (n)" và trang nháp). Dùng để vẽ viền vàng thay cho việc
+ * hợp thô các op deferred (touchedByDeferred), tránh viền vàng ma khi thay đổi
+ * triệt tiêu nhau (net-zero).
+ */
+export function touchedDraftItems(list: MangaSeries[], ops: PendingOp[]): TouchedByDeferred {
+  const items = listDraftItems(list, ops);
+  const seriesIds = new Set<string>();
+  const chapters = new Map<string, TouchedChapters>();
+  for (const item of items) {
+    seriesIds.add(item.seriesId);
+    let entry = chapters.get(item.seriesId);
+    if (!entry) {
+      entry = { numbers: new Set<number>(), specialIds: new Set<string>() };
+      chapters.set(item.seriesId, entry);
+    }
+    if (item.kind === 'chapter') entry.numbers.add(item.key);
+    else if (item.kind === 'special-chapter') entry.specialIds.add(item.key);
+  }
+  return { seriesIds, chapters };
 }
 
 export function listDraftItems(list: MangaSeries[], ops: PendingOp[]): DraftItem[] {

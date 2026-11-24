@@ -27,6 +27,7 @@ import {
   mergeGroups,
   mergeGroupsState,
   moveSeriesToGroup,
+  normalizeDeferredOps,
   parseDraft,
   relabelGroups,
   removeGroupAndRevert,
@@ -39,6 +40,7 @@ import {
   revertSpecialChapter,
   serializeDraft,
   seriesComponent,
+  touchedDraftItems,
   validateGroups,
   type DraftGroupsState,
   type DraftItem,
@@ -936,6 +938,90 @@ try {
   fzDescThrew = true;
 }
 assert(!fzDescThrew, 'deepFreeze: describe/group không mutate input');
+
+// ---------- 8. Chuẩn hóa net-zero + touchedDraftItems (viền vàng suy từ mục nháp) ----------
+
+const nzBase = makeSeries({ id: 'nz', totalChapters: 2, chapters: [ch(1), ch(2)] });
+const nzOn = toggleIn([nzBase], 'nz', 1)[0];
+const nzBack = toggleIn([nzOn], 'nz', 1)[0];
+const nzOps = [opBetween('nz-on', 'bật 1', [nzBase], [nzOn]), opBetween('nz-off', 'tắt 1', [nzOn], [nzBack])];
+assert(listDraftItems([nzBack], nzOps).length === 0, 'normalize: chỉnh tập +1 rồi −1 => listDraftItems rỗng');
+assert(normalizeDeferredOps(nzOps).filter((o) => o.historyMode === 'deferred').length === 0, 'normalize: +1 rồi −1 => loại sạch op deferred');
+assert(touchedDraftItems([nzBack], nzOps).seriesIds.size === 0, 'touchedDraftItems: +1 rồi −1 => không còn viền vàng');
+
+const nzPlus2 = toggleIn([nzBack], 'nz', 2)[0];
+const nzOps3 = [...nzOps, opBetween('nz-plus2', 'bật 2', [nzBack], [nzPlus2])];
+const nzItems3 = listDraftItems([nzPlus2], nzOps3);
+assert(
+  nzItems3.length === 1 && nzItems3[0].kind === 'chapter' && (nzItems3[0] as { key: number }).key === 2,
+  'normalize: +1, −1, rồi +2 => còn đúng 1 mục nháp tập 2',
+);
+const nzNorm3 = normalizeDeferredOps(nzOps3);
+const nzDesc3 = describeDraftItem(baseListOf([nzPlus2], nzNorm3), [nzPlus2], nzItems3[0]);
+assert(nzDesc3.detail === 'Chưa có → Đã có', 'normalize: +1, −1, rồi +2 => mô tả "trước → sau" đúng');
+
+const spzBase = makeSeries({ id: 'spz', totalChapters: 0, chapters: [], specialChapters: [spc('spz1', 'ĐB', 'owned')] });
+const spzAfter = makeSeries({ id: 'spz', totalChapters: 0, chapters: [], specialChapters: [{ ...spc('spz1', 'ĐB', 'owned'), count: 2 }] });
+const spzBack = clone(spzBase);
+const spzOps = [opBetween('spz-1', 'đổi count', [spzBase], [spzAfter]), opBetween('spz-2', 'hoàn count', [spzAfter], [spzBack])];
+assert(listDraftItems([spzBack], spzOps).length === 0, 'normalize: đổi count tập đặc biệt rồi hoàn lại => rỗng');
+assert(normalizeDeferredOps(spzOps).filter((o) => o.historyMode === 'deferred').length === 0, 'normalize: tập đặc biệt net-zero => loại sạch deferred');
+
+const tzBase = makeSeries({ id: 'tz', name: 'T', totalChapters: 5, chapters: [ch(1)] });
+const tzAfter = makeSeries({ id: 'tz', name: 'T', totalChapters: 6, chapters: [ch(1)] });
+const tzBack = clone(tzBase);
+const tzOps = [opBetween('tz-1', 'tăng tổng', [tzBase], [tzAfter]), opBetween('tz-2', 'giảm tổng', [tzAfter], [tzBack])];
+assert(listDraftItems([tzBack], tzOps).length === 0, 'normalize: totalChapters đổi rồi hoàn lại => rỗng');
+assert(normalizeDeferredOps(tzOps).filter((o) => o.historyMode === 'deferred').length === 0, 'normalize: totalChapters net-zero => loại sạch deferred');
+
+const czBase: MangaSeries[] = [];
+const czCreated = makeSeries({ id: 'cz-new', name: 'Mới', totalChapters: 0, chapters: [] });
+const czWith = [...czBase, czCreated];
+const czOps = [opBetween('cz-1', 'tạo bộ', czBase, czWith), opBetween('cz-2', 'xóa bộ', czWith, czBase)];
+assert(listDraftItems(czBase, czOps).length === 0, 'normalize: tạo bộ rồi xóa ngay trong nháp => rỗng');
+assert(normalizeDeferredOps(czOps).filter((o) => o.historyMode === 'deferred').length === 0, 'normalize: tạo rồi xóa => loại sạch deferred');
+
+const rzBase = makeSeries({ id: 'rz', totalChapters: 3, chapters: [ch(1), ch(2), ch(3)] });
+const rzRemoved = makeSeries({ id: 'rz', totalChapters: 3, chapters: [ch(1), ch(3)] });
+const rzRestored = clone(rzBase);
+const rzOps = [opBetween('rz-1', 'xóa tập 2', [rzBase], [rzRemoved]), opBetween('rz-2', 'thêm lại tập 2', [rzRemoved], [rzRestored])];
+assert(listDraftItems([rzRestored], rzOps).length === 0, 'normalize: xóa tập rồi thêm lại đúng như cũ => rỗng');
+assert(normalizeDeferredOps(rzOps).filter((o) => o.historyMode === 'deferred').length === 0, 'normalize: xóa rồi thêm lại => loại sạch deferred');
+
+const twoNzBase = [makeSeries({ id: 'a', totalChapters: 1, chapters: [ch(1)] }), makeSeries({ id: 'b', totalChapters: 1, chapters: [ch(1)] })];
+const aOn = toggleIn(twoNzBase, 'a', 1);
+const aBack = toggleIn(aOn, 'a', 1);
+const bOn = toggleIn(aBack, 'b', 1);
+const twoNzOps = [opBetween('ta-1', 'a bật', twoNzBase, aOn), opBetween('ta-2', 'a tắt', aOn, aBack), opBetween('tb', 'b bật', aBack, bOn)];
+const twoNzItems = listDraftItems(bOn, twoNzOps);
+assert(
+  twoNzItems.length === 1 && twoNzItems[0].seriesId === 'b' && twoNzItems[0].kind === 'chapter',
+  'normalize: hai bộ, chỉ a net-zero => b vẫn giữ mục nháp',
+);
+const twoNzNorm = normalizeDeferredOps(twoNzOps);
+const twoNzDeferred = twoNzNorm.filter((o) => o.historyMode === 'deferred');
+assert(
+  twoNzDeferred.length === 1 && twoNzDeferred[0].changes[0].id === 'b',
+  'normalize: hai bộ => chỉ còn op deferred của b',
+);
+
+assert(
+  JSON.stringify(normalizeDeferredOps(twoNzOps)) === JSON.stringify(normalizeDeferredOps(normalizeDeferredOps(twoNzOps))),
+  'normalize: idempotent (gọi hai lần cùng kết quả)',
+);
+
+const ttiBase = makeSeries({ id: 'tti', totalChapters: 2, chapters: [ch(1), ch(2)] });
+const ttiList = makeSeries({ id: 'tti', totalChapters: 2, chapters: [ch(1, 'owned'), ch(2)] });
+const ttiOp = opBetween('tti-op', 'bật 1', [ttiBase], [ttiList]);
+const ttiTouched = touchedDraftItems([ttiList], [ttiOp]);
+assert(
+  ttiTouched.seriesIds.has('tti') && ttiTouched.chapters.get('tti')?.numbers.has(1) === true,
+  'touchedDraftItems: mục nháp thật => bộ + tập 1 sáng',
+);
+assert(
+  ttiTouched.chapters.get('tti')?.numbers.has(2) === false,
+  'touchedDraftItems: tập không đổi không sáng',
+);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

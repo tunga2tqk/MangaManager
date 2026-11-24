@@ -34,7 +34,6 @@ import {
   resolveHistoryMode,
   summarizeChanges,
   summarizePendingOps,
-  touchedByDeferred,
   type HistoryMode,
   type PendingOp,
 } from '@/utils/opLog';
@@ -45,6 +44,7 @@ import {
   countDraft as countDraftItems,
   EMPTY_DRAFT_GROUPS,
   listDraftItems,
+  normalizeDeferredOps,
   parseDraft,
   revertAll,
   revertChapter,
@@ -53,6 +53,7 @@ import {
   revertSpecialChapter,
   serializeDraft,
   seriesComponent,
+  touchedDraftItems,
   type DraftGroupsState,
   type DraftItem,
 } from '@/utils/draftOps';
@@ -236,7 +237,10 @@ export function useMangaData() {
     () => summarizeChanges(pendingDeferredNetChanges),
     [pendingDeferredNetChanges],
   );
-  const pendingTouched = useMemo(() => touchedByDeferred(pendingOps), [pendingOps]);
+  const pendingTouched = useMemo(
+    () => touchedDraftItems(seriesList, pendingOps),
+    [seriesList, pendingOps],
+  );
   const hasDeferredOps = useMemo(
     () => pendingOps.some((op) => op.historyMode === 'deferred'),
     [pendingOps],
@@ -283,7 +287,19 @@ export function useMangaData() {
         sessionBaseRef.current = Math.max(0, sessionBaseRef.current - dropped);
         setSessionBase(sessionBaseRef.current);
       }
-      commitPendingOps(next.ops);
+      // Chế độ nháp: chuẩn hóa ngay để loại op deferred triệt tiêu (net-zero),
+      // giữ pendingOps sạch, không để lại viền vàng ma hay op mồ côi.
+      let nextOps = next.ops;
+      if (draftModeRef.current && historyMode === 'deferred') {
+        const normalized = normalizeDeferredOps(nextOps);
+        const pruned = nextOps.length - normalized.length;
+        if (pruned > 0) {
+          sessionBaseRef.current = Math.max(0, sessionBaseRef.current - pruned);
+          setSessionBase(sessionBaseRef.current);
+        }
+        nextOps = normalized;
+      }
+      commitPendingOps(nextOps);
 
       if (historyMode === 'now') {
         addHistory(opts?.historyAction ?? label, opts?.detail, opts?.historySeries);
@@ -400,13 +416,18 @@ export function useMangaData() {
   const exitDraftIfEmpty = useCallback(() => {
     if (!draftModeRef.current) return;
     if (countDraftItems(seriesListRef.current, pendingOpsRef.current) === 0) {
+      // Bất biến: draftMode tắt ⇒ không còn op deferred nào. Dọn nháp "mồ côi"
+      // đã triệt tiêu (net-zero) trước khi tắt để viền vàng không còn sót.
+      commitPendingOps(pendingOpsRef.current.filter((op) => op.historyMode !== 'deferred'));
+      sessionBaseRef.current = 0;
+      setSessionBase(0);
       draftModeRef.current = false;
       setDraftMode(false);
       draftGroupsRef.current = EMPTY_DRAFT_GROUPS;
       setDraftGroups(EMPTY_DRAFT_GROUPS);
       void flushNow();
     }
-  }, [flushNow]);
+  }, [flushNow, commitPendingOps]);
 
   /** Bỏ một mục nháp (không hỏi xác nhận); cập nhật seriesList + pendingOps cùng lúc rồi flush. */
   const revertDraftItem = useCallback(
