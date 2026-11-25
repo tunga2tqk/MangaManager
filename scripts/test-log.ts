@@ -15,13 +15,11 @@ import {
   INITIAL_JOURNAL,
   journalClear,
   journalPush,
-  journalUndo,
   netChanges,
   netChangesOfMode,
   resolveHistoryMode,
   summarizeChanges,
   summarizePendingOps,
-  touchedByDeferred,
   formatChangeList,
   formatOneChange,
   type JournalState,
@@ -198,8 +196,6 @@ assert(frozenSummaryOps.added === 1, 'no-mutate: summarizePendingOps');
 const frozenState = deepFreeze<JournalState>({ ops: [], truncated: false });
 const frozenPushed = journalPush(frozenState, frozenOp, 200);
 assert(frozenPushed.ops.length === 1 && frozenState.ops.length === 0, 'no-mutate: journalPush không đổi state gốc');
-const frozenUndo = journalUndo(frozenPushed);
-assert(frozenUndo.undoneOp?.id === 'frozen-op', 'no-mutate: journalUndo');
 const frozenCleared = journalClear(frozenPushed);
 assert(frozenCleared.ops.length === 0 && frozenPushed.ops.length === 1, 'no-mutate: journalClear');
 
@@ -243,12 +239,6 @@ assert(journal.ops[199].id === 'id-249', 'journal: giữ op mới nhất');
 
 const j1 = journalPush(INITIAL_JOURNAL, createPendingOp('a', [], { id: 'a' }));
 const j2 = journalPush(j1, createPendingOp('b', [], { id: 'b' }));
-const u1 = journalUndo(j2);
-assert(u1.undoneOp?.id === 'b' && u1.state.ops.length === 1, 'journal: LIFO lấy op b');
-const u2 = journalUndo(u1.state);
-assert(u2.undoneOp?.id === 'a' && u2.state.ops.length === 0, 'journal: LIFO lấy op a');
-const u3 = journalUndo(u2.state);
-assert(u3.undoneOp === null, 'journal: rỗng => undoneOp null');
 
 const cleared = journalClear(j2);
 assert(cleared.ops.length === 0 && cleared.truncated === false, 'journal: clear');
@@ -423,67 +413,6 @@ const numsDelete = changedChapterNumbers(chDeleteChange);
 assert(numsDelete.size === 2, 'changedChapterNumbers: bộ bị xóa => mọi tập thường');
 const spIdsDelete = changedSpecialChapterIds(chDeleteChange);
 assert(spIdsDelete.size === 1, 'changedSpecialChapterIds: bộ bị xóa => mọi tập đặc biệt');
-
-// ---------- k. touchedByDeferred ----------
-const tcSeries = makeSeries({
-  id: 'tc-series',
-  totalChapters: 2,
-  chapters: [
-    { number: 1, status: 'missing' },
-    { number: 2, status: 'missing' },
-  ],
-  specialChapters: [{ id: 'tc-sp-1', name: 'TC đặc biệt', status: 'missing' }],
-});
-const tcOwned = makeSeries({
-  id: 'tc-series',
-  totalChapters: 2,
-  chapters: [
-    { number: 1, status: 'owned' },
-    { number: 2, status: 'missing' },
-  ],
-  specialChapters: [{ id: 'tc-sp-1', name: 'TC đặc biệt', status: 'owned' }],
-});
-const tcChapter1Owned = makeSeries({
-  id: 'tc-series',
-  totalChapters: 2,
-  chapters: [
-    { number: 1, status: 'owned' },
-    { number: 2, status: 'missing' },
-  ],
-  specialChapters: [{ id: 'tc-sp-1', name: 'TC đặc biệt', status: 'missing' }],
-});
-const tcSpecialOwned = makeSeries({
-  id: 'tc-series',
-  totalChapters: 2,
-  chapters: [
-    { number: 1, status: 'missing' },
-    { number: 2, status: 'missing' },
-  ],
-  specialChapters: [{ id: 'tc-sp-1', name: 'TC đặc biệt', status: 'owned' }],
-});
-const opToggleOn = createPendingOp('bật', [{ id: 'tc-series', before: tcSeries, after: tcOwned, indexBefore: 0 }], { id: 'op-toggle-on', historyMode: 'deferred' });
-const opToggleOff = createPendingOp('tắt', [{ id: 'tc-series', before: tcOwned, after: tcSeries, indexBefore: 0 }], { id: 'op-toggle-off', historyMode: 'deferred' });
-const touchedToggle = touchedByDeferred([opToggleOn, opToggleOff]);
-assert(touchedToggle.seriesIds.size === 1 && touchedToggle.seriesIds.has('tc-series'), 'touchedByDeferred: bật rồi tắt vẫn chạm series');
-const tcEntryToggle = touchedToggle.chapters.get('tc-series');
-assert(tcEntryToggle?.numbers.has(1) === true && tcEntryToggle?.numbers.has(2) === false, 'touchedByDeferred: bật rồi tắt vẫn chạm tập 1 (không chạm tập 2)');
-assert(tcEntryToggle?.specialIds.has('tc-sp-1') === true, 'touchedByDeferred: bật rồi tắt vẫn chạm tập đặc biệt');
-
-const opNowToggle = createPendingOp('ngay', [{ id: 'tc-series', before: tcSeries, after: tcOwned, indexBefore: 0 }], { id: 'op-now-toggle', historyMode: 'now' });
-const touchedNowOnly = touchedByDeferred([opNowToggle]);
-assert(touchedNowOnly.seriesIds.size === 0 && touchedNowOnly.chapters.size === 0, 'touchedByDeferred: op now không được tính');
-
-const opCh1 = createPendingOp('tập 1', [{ id: 'tc-series', before: tcSeries, after: tcChapter1Owned, indexBefore: 0 }], { id: 'op-ch1', historyMode: 'deferred' });
-const opSp1 = createPendingOp('tập đặc biệt', [{ id: 'tc-series', before: tcSeries, after: tcSpecialOwned, indexBefore: 0 }], { id: 'op-sp1', historyMode: 'deferred' });
-const touchedMulti = touchedByDeferred([opCh1, opSp1]);
-const tcEntryMulti = touchedMulti.chapters.get('tc-series');
-assert(touchedMulti.seriesIds.size === 1 && touchedMulti.seriesIds.has('tc-series'), 'touchedByDeferred: nhiều op cùng bộ => 1 seriesId');
-assert(tcEntryMulti?.numbers.has(1) === true, 'touchedByDeferred: nhiều op cùng bộ gộp số tập thường');
-assert(tcEntryMulti?.specialIds.has('tc-sp-1') === true, 'touchedByDeferred: nhiều op cùng bộ gộp id tập đặc biệt');
-
-const frozenTouchOps = deepFreeze(clone([opToggleOn, opToggleOff]));
-assert(touchedByDeferred(frozenTouchOps).seriesIds.has('tc-series'), 'touchedByDeferred: chạy trên dữ liệu đóng băng');
-assert(JSON.stringify(frozenTouchOps) === JSON.stringify([opToggleOn, opToggleOff]), 'touchedByDeferred: không mutate đầu vào');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

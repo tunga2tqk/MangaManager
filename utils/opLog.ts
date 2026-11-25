@@ -244,26 +244,6 @@ export interface TouchedByDeferred {
   chapters: Map<string, TouchedChapters>;
 }
 
-/** Hợp (không phải tác dụng ròng) các thay đổi của mọi op deferred. */
-export function touchedByDeferred(ops: PendingOp[]): TouchedByDeferred {
-  const seriesIds = new Set<string>();
-  const chapters = new Map<string, TouchedChapters>();
-  for (const op of ops) {
-    if (op.historyMode !== 'deferred') continue;
-    for (const change of op.changes) {
-      seriesIds.add(change.id);
-      let entry = chapters.get(change.id);
-      if (!entry) {
-        entry = { numbers: new Set<number>(), specialIds: new Set<string>() };
-        chapters.set(change.id, entry);
-      }
-      for (const n of changedChapterNumbers(change)) entry.numbers.add(n);
-      for (const id of changedSpecialChapterIds(change)) entry.specialIds.add(id);
-    }
-  }
-  return { seriesIds, chapters };
-}
-
 /** Tạo một thao tác chờ với các giá trị mặc định. */
 export function createPendingOp(
   label: string,
@@ -333,16 +313,6 @@ export function journalPush(state: JournalState, op: PendingOp, cap = 200): Jour
     truncated = true;
   }
   return { ops, truncated };
-}
-
-/** Lấy op mới nhất ra khỏi nhật ký (LIFO); rỗng thì undoneOp = null. */
-export function journalUndo(state: JournalState): { state: JournalState; undoneOp: PendingOp | null } {
-  if (state.ops.length === 0) {
-    return { state, undoneOp: null };
-  }
-  const undoneOp = state.ops[state.ops.length - 1];
-  const ops = state.ops.slice(0, -1);
-  return { state: { ops, truncated: state.truncated }, undoneOp };
 }
 
 /** Xóa trắng nhật ký. */

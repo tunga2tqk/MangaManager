@@ -1,24 +1,31 @@
-# PENDING_LOG_API — Nhật ký thao tác chờ (op log)
+# PENDING_LOG_API — Nhật ký thao tác chờ (op log) & chế độ Nháp
 
-Tài liệu này chép **chính xác** từ code thật (không viết theo trí nhớ) và mô tả API
-nhật ký thao tác chờ dùng cho các yêu cầu YC4, YC6, YC7.
+> Tài liệu đã được viết lại cho hệ thống NHÁP mới (mô hình A — U3-0/U3b/U3c).
+> Cơ chế cũ (`undo`/`undoAll`/`commit`/`discard`/`sessionOpCount`/`sessionBase`, phản hồi
+> hoàn tác `undoFeedback*`, nháp tự động ở kết quả tìm kiếm) đã bị gỡ khỏi code lẫn giao diện.
+> Tên file giữ nguyên để không phá liên kết ngoài; nội dung đã chỉnh cho khớp code thật.
 
 Nguồn tham chiếu:
 
-- `utils/opLog.ts` — logic thuần, không import React/RN/expo.
-- `hooks/useMangaData.ts` — hook quản lý state + các hàm `record`/`undo`/`commit`/...
+- `utils/opLog.ts` — logic thuần cho op chờ (không import React/RN/expo).
+- `utils/draftOps.ts` — logic thuần cho chế độ Nháp + chia nhóm nháp.
+- `hooks/useMangaData.ts` — hook quản lý state + `record` + vòng đời Nháp.
 - `contexts/AppDataContext.tsx` — interface `AppDataContextValue` public cho UI.
 
 ---
 
-## 1. Các kiểu trong `utils/opLog.ts`
+## 1. Mô hình dữ liệu (mô hình A)
+
+- `seriesList` **đã chứa** thay đổi nháp: `record()` áp dụng ngay (`commitSeriesList(after)`).
+- "Nháp" = các `PendingOp` có `historyMode === 'deferred'` chưa chốt. Op `'now'`/`'none'` KHÔNG thuộc nháp.
+- Ảnh (`historyMode 'none'`) không bao giờ là mục nháp.
+- Bất biến: **`draftMode` tắt ⇒ không còn op `deferred`**.
+- Nguồn chân lý "bộ nào có nháp" là `listDraftItems(...)` — cùng nguồn với "Nháp (n)" và trang nháp.
+- Back KHÔNG bao giờ đổi dữ liệu, chỉ quay lại màn hình trước.
+
+## 2. Các kiểu trong `utils/opLog.ts`
 
 ```ts
-import type { MangaSeries } from '@/types';
-import { generateId } from '@/utils/groupOps';
-
-// ---------- Kiểu dữ liệu ----------
-
 /** Một thay đổi của một bộ truyện giữa hai danh sách before/after. */
 export interface SeriesChange {
   id: string;
@@ -33,7 +40,7 @@ export interface SeriesChange {
 /** Chế độ ghi vào lịch sử chính của một thao tác chờ. */
 export type HistoryMode = 'now' | 'deferred' | 'none';
 
-/** Một thao tác đang chờ (chưa áp dụng / chưa chốt vào lịch sử). */
+/** Một thao tác đang chờ (chưa chốt vào lịch sử). */
 export interface PendingOp {
   id: string;
   label: string;
@@ -55,48 +62,34 @@ export interface JournalState {
   ops: PendingOp[];
   truncated: boolean;
 }
-```
 
-Hằng khởi tạo:
+/** Các tập bị chạm của một bộ. */
+export interface TouchedChapters {
+  numbers: Set<number>;
+  specialIds: Set<string>;
+}
 
-```ts
-export const INITIAL_JOURNAL: JournalState = { ops: [], truncated: false };
+/** Tổng hợp bộ/tập đang thật sự có mục nháp (dùng vẽ viền vàng). */
+export interface TouchedByDeferred {
+  seriesIds: Set<string>;
+  chapters: Map<string, TouchedChapters>;
+}
 ```
 
 ### Các hàm thuần trong `utils/opLog.ts`
 
 ```ts
-/** So sánh hai danh sách, trả về các thay đổi theo thứ tự xác định. */
 export function diffSeriesLists(before: MangaSeries[], after: MangaSeries[]): SeriesChange[]
-
-/** Áp ngược các thay đổi lên danh sách hiện tại để khôi phục trạng thái "before". */
 export function applyInverseChanges(changes: SeriesChange[], current: MangaSeries[]): MangaSeries[]
-
-/** Tóm tắt một danh sách thay đổi. */
-export function summarizeChanges(changes: SeriesChange[]): ChangeSummary
-
-/** Gộp tác dụng ròng của nhiều thao tác theo id. */
 export function netChanges(ops: PendingOp[]): SeriesChange[]
-
-/** Tóm tắt tác dụng ròng của nhiều thao tác. */
+export function netChangesOfMode(ops: PendingOp[], mode: HistoryMode): SeriesChange[]
+export function summarizeChanges(changes: SeriesChange[]): ChangeSummary
 export function summarizePendingOps(ops: PendingOp[]): ChangeSummary
-
-/** Tạo một thao tác chờ với các giá trị mặc định. */
-export function createPendingOp(
-  label: string,
-  changes: SeriesChange[],
-  opts?: { detail?: string; historyMode?: HistoryMode; now?: number; id?: string },
-): PendingOp
-```
-
-```ts
-/** Đẩy một op vào nhật ký; vượt cap thì bỏ op cũ nhất và đánh dấu truncated. */
+export function resolveHistoryMode(requested: HistoryMode, ops: PendingOp[]): HistoryMode
+export function changedChapterNumbers(change: SeriesChange): Set<number>
+export function changedSpecialChapterIds(change: SeriesChange): Set<string>
+export function createPendingOp(label: string, changes: SeriesChange[], opts?: { detail?: string; historyMode?: HistoryMode; now?: number; id?: string }): PendingOp
 export function journalPush(state: JournalState, op: PendingOp, cap = 200): JournalState
-
-/** Lấy op mới nhất ra khỏi nhật ký (LIFO); rỗng thì undoneOp = null. */
-export function journalUndo(state: JournalState): { state: JournalState; undoneOp: PendingOp | null }
-
-/** Xóa trắng nhật ký. */
 export function journalClear(_state: JournalState): JournalState
 ```
 
@@ -104,281 +97,148 @@ Quy ước quan trọng (từ header `utils/opLog.ts`):
 
 > Mọi hàm đều thuần: không sửa đối số đầu vào.
 
----
-
-## 2. Danh sách field / hàm public (từ `AppDataContextValue`)
+## 3. Danh sách field / hàm public (từ `AppDataContextValue`)
 
 ```ts
 pendingOps: PendingOp[];
 pendingSummary: ChangeSummary;
 pendingNetChanges: SeriesChange[];
-sessionOpCount: number;
+pendingDeferredNetChanges: SeriesChange[];
+pendingDeferredSummary: ChangeSummary;
+pendingTouched: TouchedByDeferred;
+hasDeferredOps: boolean;
+draftMode: boolean;
+countDraft: number;
+baseList: MangaSeries[];
+draftItems: DraftItem[];
+setDraftModeOn: () => void;
+exitDraftApply: () => void;
+exitDraftDiscard: () => void;
+exitDraftIfEmpty: () => void;
+revertDraftItem: (item: DraftItem) => void;
+revertDraftSeries: (seriesId: string) => { affectedSeriesIds: string[] };
+draftGroups: DraftGroupsState;
+startSplitGroups: () => void;
+addDraftGroup: () => boolean;
+setActiveDraftGroup: (id: string) => void;
+moveDraftSeriesToGroup: (seriesId: string, groupId: string) => { movedCount: number };
+mergeDraftGroups: (fromId: string, intoId: string) => void;
+removeDraftGroup: (groupId: string) => void;
+applyDraftGroup: (groupId: string) => void;
+flushNow: () => Promise<void>;
 getSeriesList: () => MangaSeries[];
-beginSession: () => void;
 record: (label: string, after: MangaSeries[], opts?: { detail?: string; history?: boolean | 'none'; historyAction?: string; historySeries?: MangaSeries }) => boolean;
-undo: () => boolean;
-undoAll: () => boolean;
-commit: (historyLabel?: string) => void;
-discard: () => boolean;
 clear: () => void;
 ```
 
-### Ý nghĩa & cách tính từng field
+### Ý nghĩa & cách tính một số field
 
-| Field / hàm | Định nghĩa (code thật) |
+| Field | Định nghĩa (code thật) |
 | --- | --- |
 | `pendingOps` | `const [pendingOps, setPendingOps] = useState<PendingOp[]>([]);` |
 | `pendingSummary` | `useMemo(() => summarizePendingOps(pendingOps), [pendingOps])` |
 | `pendingNetChanges` | `useMemo(() => netChanges(pendingOps), [pendingOps])` |
-| `sessionOpCount` | `Math.max(0, pendingOps.length - sessionBase)` |
+| `pendingDeferredNetChanges` | `useMemo(() => netChangesOfMode(pendingOps, 'deferred'), [pendingOps])` |
+| `pendingTouched` | `useMemo(() => touchedDraftItems(seriesList, pendingOps), [seriesList, pendingOps])` |
+| `hasDeferredOps` | `pendingOps.some((op) => op.historyMode === 'deferred')` |
+| `countDraft` | `countDraftItems(seriesList, pendingOps)` |
+| `baseList` | `baseListOf(seriesList, pendingOps)` (danh sách "trước nháp", giữ ảnh) |
+| `draftItems` | `listDraftItems(seriesList, pendingOps)` |
 | `getSeriesList` | `useCallback((): MangaSeries[] => seriesListRef.current, [])` |
 
-### `record`
+### `record` và op `'deferred'`
 
 ```ts
 const record = useCallback(
-  (
-    label: string,
-    after: MangaSeries[],
-    opts?: {
-      detail?: string;
-      history?: boolean | 'none';
-      historyAction?: string;
-      historySeries?: MangaSeries;
-    },
-  ): boolean => {
-    const historyMode: HistoryMode =
+  (label, after, opts): boolean => {
+    const requestedMode: HistoryMode =
       opts?.history === 'none' ? 'none' : opts?.history === false ? 'deferred' : 'now';
+    let historyMode: HistoryMode = resolveHistoryMode(requestedMode, pendingOpsRef.current);
+    // Chế độ nháp: mọi op không phải ảnh ('none') đều thành deferred (nháp), kể cả 'now'.
+    if (draftModeRef.current && historyMode !== 'none') historyMode = 'deferred';
 
     const cur = seriesListRef.current;
     if (after === cur) return false;
     const diff = diffSeriesLists(cur, after);
     if (diff.length === 0) return false;
 
-    commitSeriesList(after);
+    commitSeriesList(after);                 // mô hình A: áp dụng ngay vào seriesList
 
     const op = createPendingOp(label, diff, { detail: opts?.detail, historyMode });
-    const prev = pendingOpsRef.current;
-    const next = journalPush({ ops: prev, truncated: false }, op);
-    const dropped = prev.length + 1 - next.ops.length;
-    if (dropped > 0) {
-      sessionBaseRef.current = Math.max(0, sessionBaseRef.current - dropped);
-      setSessionBase(sessionBaseRef.current);
+    let nextOps = journalPush({ ops: pendingOpsRef.current, truncated: false }, op).ops;
+    if (draftModeRef.current && historyMode === 'deferred') {
+      nextOps = normalizeDeferredOps(nextOps);   // loại op deferred triệt tiêu (net-zero)
     }
-    commitPendingOps(next.ops);
+    commitPendingOps(nextOps);
 
     if (historyMode === 'now') {
       addHistory(opts?.historyAction ?? label, opts?.detail, opts?.historySeries);
     }
-
     return true;
   },
   [addHistory, commitSeriesList, commitPendingOps],
 );
 ```
 
-### `undo`
-
-```ts
-const undo = useCallback((): boolean => {
-  const prev = pendingOpsRef.current;
-  if (prev.length === 0) return false;
-  const { state, undoneOp } = journalUndo({ ops: prev, truncated: false });
-  if (!undoneOp) return false;
-  commitSeriesList(applyInverseChanges(undoneOp.changes, seriesListRef.current));
-  commitPendingOps(state.ops);
-  if (undoneOp.historyMode === 'now') {
-    addHistory('Đã hoàn tác', undoneOp.label);
-  }
-  return true;
-}, [addHistory, commitSeriesList, commitPendingOps]);
-```
-
-### `undoAll`
-
-```ts
-const undoAll = useCallback((): boolean => {
-  const ops = pendingOpsRef.current;
-  if (ops.length === 0) return false;
-  let working = seriesListRef.current;
-  let nowCount = 0;
-  for (let i = ops.length - 1; i >= 0; i--) {
-    working = applyInverseChanges(ops[i].changes, working);
-    if (ops[i].historyMode === 'now') nowCount += 1;
-  }
-  commitSeriesList(working);
-  commitPendingOps([]);
-  sessionBaseRef.current = 0;
-  setSessionBase(0);
-  if (nowCount > 0) {
-    addHistory(`Đã hoàn tác ${ops.length} thao tác`);
-  }
-  return true;
-}, [addHistory, commitSeriesList, commitPendingOps]);
-```
-
-### `commit`
-
-```ts
-const commit = useCallback(
-  (historyLabel?: string) => {
-    const ops = pendingOpsRef.current;
-    const deferred = ops.filter((op) => op.historyMode === 'deferred');
-    if (deferred.length === 0) return;
-    const summary = summarizePendingOps(deferred);
-    const details = `+${summary.added} / −${summary.removed} / ~${summary.modified}`;
-    addHistory(historyLabel ?? 'Đã chốt thay đổi', details);
-    commitPendingOps([]);
-    sessionBaseRef.current = 0;
-    setSessionBase(0);
-  },
-  [addHistory, commitPendingOps],
-);
-```
-
-### `discard`
-
-```ts
-const discard = useCallback((): boolean => {
-  if (pendingOpsRef.current.length === 0) return false;
-  undoAll();
-  if (pendingOpsRef.current.length > 0) {
-    commitPendingOps([]);
-    sessionBaseRef.current = 0;
-    setSessionBase(0);
-  }
-  return true;
-}, [undoAll, commitPendingOps]);
-```
-
-### `clear`
-
-```ts
-const clear = useCallback(() => {
-  commitPendingOps([]);
-  sessionBaseRef.current = 0;
-  setSessionBase(0);
-}, [commitPendingOps]);
-```
-
----
-
-## 3. Quy ước `historyMode` (`'now' | 'deferred' | 'none'`)
-
-Quy ước được suy ra trực tiếp từ `record`:
-
-```ts
-const historyMode: HistoryMode =
-  opts?.history === 'none' ? 'none' : opts?.history === false ? 'deferred' : 'now';
-```
-
 | `opts.history` | `historyMode` | Hành vi ghi lịch sử |
 | --- | --- | --- |
-| `true` hoặc bỏ trống | `'now'` | Ghi ngay vào lịch sử: `addHistory(opts?.historyAction ?? label, opts?.detail, opts?.historySeries)`. |
-| `false` | `'deferred'` | Chưa ghi; op nằm trong `pendingOps` chờ `commit()` ghi 1 mục tóm tắt. |
-| `'none'` | `'none'` | Không bao giờ ghi vào lịch sử (dùng cho thao tác nền như lưu/xóa ảnh). |
+| `true` hoặc bỏ trống | `'now'` | Ghi ngay: `addHistory(...)`. |
+| `false` | `'deferred'` | Chưa ghi; op nằm trong `pendingOps` (nháp). |
+| `'none'` | `'none'` | Không bao giờ ghi (ảnh). |
 
 Lưu ý:
 
 - `record` trả `false` (không tạo op) khi `after === cur` hoặc `diffSeriesLists` rỗng.
-- Op `deferred` chỉ được chốt bằng `commit()`; `commit()` tự trả về (không làm gì) nếu
-  không có op `deferred` nào.
-- `undo()`/`undoAll()` chỉ ghi mục "Đã hoàn tác" khi op bị hoàn tác có `historyMode === 'now'`.
+- Trong chế độ nháp, `resolveHistoryMode` biến op `'now'` thành `'deferred'` khi đang có op `deferred`.
 
----
+### Vòng đời chế độ Nháp
 
-## 4. Quy tắc `beginSession`
+Nháp chỉ tồn tại khi bấm nút "Nháp".
 
-```ts
-const beginSession = useCallback(() => {
-  const ops = pendingOpsRef.current;
-  if (!ops.some((op) => op.historyMode === 'deferred')) {
-    clear();
-  } else {
-    sessionBaseRef.current = ops.length;
-    setSessionBase(ops.length);
-  }
-}, [clear]);
-```
+| Hàm | Hành vi |
+| --- | --- |
+| `setDraftModeOn()` | Bật `draftMode`, reset nhóm nháp về không chia. |
+| `exitDraftIfEmpty()` | Nháp rỗng (`countDraft === 0`): bỏ mọi op `deferred`, tắt `draftMode`. |
+| `exitDraftApply()` | Áp dụng toàn bộ nháp: ghi **một** mục lịch sử `"Đã áp dụng nháp"` (`+X / −Y / ~Z`), bỏ op `deferred`, tắt `draftMode`. |
+| `exitDraftDiscard()` | Xóa nháp: `revertAll` đưa `seriesList` về trước nháp (giữ ảnh), bỏ op `deferred`, tắt `draftMode`. |
+| `revertDraftItem(item)` / `revertDraftSeries(id)` | Bỏ một mục nháp / cả bộ (nháp vẫn bật). |
 
-Diễn giải:
+Mọi hàm tắt nháp đều `flushNow()` để lưu bền ngay.
 
-- Nếu **không có** op `deferred` nào đang chờ → `clear()` (xóa trắng pending ops, đặt
-  `sessionBase = 0`).
-- Nếu **có** op `deferred` đang chờ (từ phiên trước chưa chốt, ví dụ YC6/YC7) →
-  đặt `sessionBase = pendingOps.length`, tức `sessionOpCount = Math.max(0, pendingOps.length - sessionBase)`
-  chỉ còn đếm các op **mới** phát sinh trong phiên hiện tại, không tính phần dự bị cũ.
+### Lưu bền nháp
 
----
+Payload autosave: `{ seriesList, history, attributeGroups, draft }` với
+`draft = serializeDraft({ draftMode, ops: pendingOps, groups: draftGroups })`.
 
-## 5. Ba ví dụ dùng cho YC4, YC6, YC7
+- `serializeDraft` gộp mọi thay đổi của một bộ thành **một op duy nhất**
+  (`before` = trước nháp, `after` = hiện tại, giữ `at` sớm nhất).
+- `parseDraft` đọc lại chịu được file cũ/thiếu trường/sai kiểu; đếm `droppedCount` cho mục hỏng.
+- Chỉ op `deferred` được lưu; op `'now'`/`'none'` không nằm trong nháp.
 
-### YC4 — "Thay đổi chờ xác nhận" (thêm bớt rồi mới lưu hoặc hủy)
+### Chia nhóm nháp I–V
 
-```ts
-// Bắt đầu phiên: đặt mốc sessionBase (hoặc clear nếu không còn op deferred).
-beginSession();
+- Tối đa `MAX_DRAFT_GROUPS = 5`, nhãn hiển thị I..V (`getGroupLabel`).
+- `DraftGroupsState.seriesToGroup` là **nguồn chân lý duy nhất**: `seriesId → groupId`.
+- Nhóm gắn theo bộ; cụm cha-con cùng nhóm (`assignSeriesToGroup` dùng `seriesComponent`).
+- Bộ lần đầu có mục nháp được gán nhóm theo quy tắc (cụm cha-con / nhóm đang chọn).
 
-// Mỗi thao tác thêm/bớt là một op "chờ" — chưa ghi vào lịch sử chính.
-record('Thêm tập', nextListSauKhiThem, { history: false });
-record('Bớt tập', nextListSauKhiBot, { history: false, detail: 'Bớt tập 12' });
+### Áp dụng nháp (applyAll / applyGroup)
 
-// Lưu toàn bộ thay đổi đã chờ => ghi 1 mục lịch sử tóm tắt.
-commit('Đã xác nhận thay đổi');
+- `applyAll(list, ops, groups)`: bỏ mọi op `deferred` (trả về làm `applied`), giữ op `'now'`/`'none'`, xóa `seriesToGroup`.
+- `exitDraftApply` dùng `applyAll` và ghi **một mục lịch sử gộp** `"Đã áp dụng nháp"`.
+- `applyGroup(list, ops, groups, groupId)`: chỉ áp dụng op `deferred` của nhóm đó (kèm cụm cha-con), trả `applied` + phần còn lại.
+- `applyDraftGroup(groupId)` (hook) ghi **một mục lịch sử mang tên nhóm** (giờ lúc áp dụng):
+  `"Đã áp dụng nhóm nháp"` → `Nhóm {I..V}: +X / −Y / ~Z`.
 
-// Hoặc hủy toàn bộ => quay về trạng thái trước phiên.
-discard();
-```
+### Export & Back
 
-### YC6 — "Danh sách thử" (trial list)
+- Export JSON/Sheets **không chứa nháp** và **không chứa lịch sử**:
+  payload chỉ có `{ exportedAt, seriesList, attributeGroups }` (`buildExportJsonPayload`).
+- Back (Android) khi ở màn chi tiết → quay lại màn trước; khi đang có nháp → hộp thoại
+  Giữ nháp & thoát / Áp dụng & thoát / Xóa nháp & thoát; Back **không đổi dữ liệu**.
 
-```ts
-// Tạo danh sách thử: bắt đầu phiên, mọi thay đổi chỉ là "chờ".
-beginSession();
+### Ghi chú bulk operation
 
-// Thêm/bớt tập vào danh sách thử nhưng chưa chốt vào dữ liệu chính thức.
-record('Thêm vào danh sách thử', nextList, { history: false });
-record('Bớt khỏi danh sách thử', nextList, { history: false });
-
-// UI đánh dấu các tập trong danh sách thử (viền vàng) và cho phép lọc
-// "chỉ hiện những tập có trong danh sách": dùng pendingNetChanges / pendingSummary.
-
-// Nếu mua => chốt: các thay đổi thật sự được cập nhật.
-commit('Đã mua: chốt danh sách thử');
-
-// Nếu không mua => loại bỏ/hủy toàn bộ danh sách thử.
-discard();
-```
-
-### YC7 — Nút "quay lại" Android (undo / thoát khi chưa xác nhận)
-
-```ts
-// Nhấn "quay lại" lần đầu => hoàn tác một thao tác gần nhất.
-undo();
-
-// Thoát khi chưa xác nhận: KHÔNG gọi commit()/discard()/clear().
-// Các op deferred vẫn nằm trong pendingOps; cơ chế tự lưu sẽ đóng gói phần
-// chưa xác nhận thành một "danh sách dự bị" như ở YC6.
-
-// Khi mở lại: beginSession() thấy còn op deferred => giữ sessionBase,
-// sessionOpCount phản ánh số thao tác chưa xác nhận.
-beginSession();
-```
-
----
-
-## 6. Ghi chú bulk operation (không thể hoàn tác xuyên qua)
-
-Các thao tác thay thế toàn bộ danh sách phải gọi `clear()` ngay sau `setSeriesList(...)`
-để xóa trắng các op đang chờ, tránh hoàn tác "xuyên qua" thao tác ghi đè hàng loạt:
-
-```ts
-setSeriesList(normalizeSeriesList(importedList));
-clear();
-```
-
-Áp dụng cho:
-
-- `resetToSeed` (`hooks/useMangaData.ts`) — đã gọi `clear()`.
-- `restoreFromGoogleSheets` (`contexts/AppDataContext.tsx`) — đã gọi `clear()`.
-- Import "Ghi đè" (`app/(tabs)/settings.tsx`) — đã gọi `clear()`.
+Thao tác thay thế toàn bộ danh sách gọi `clear()` ngay sau `setSeriesList(...)` để xóa trắng
+op đang chờ: `resetToSeed` (`hooks/useMangaData.ts`), `restoreFromGoogleSheets`
+(`contexts/AppDataContext.tsx`), Import "Ghi đè" (`app/(tabs)/settings.tsx`).

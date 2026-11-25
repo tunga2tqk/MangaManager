@@ -24,11 +24,9 @@ import {
   type MoveResult,
 } from '@/utils/groupOps';
 import {
-  applyInverseChanges,
   createPendingOp,
   diffSeriesLists,
   journalPush,
-  journalUndo,
   netChanges,
   netChangesOfMode,
   resolveHistoryMode,
@@ -111,8 +109,6 @@ export function useMangaData() {
   const seriesListRef = useRef<MangaSeries[]>(seriesList);
   const [pendingOps, setPendingOps] = useState<PendingOp[]>([]);
   const pendingOpsRef = useRef<PendingOp[]>(pendingOps);
-  const [sessionBase, setSessionBase] = useState(0);
-  const sessionBaseRef = useRef(0);
 
   const [draftMode, setDraftMode] = useState(false);
   const draftModeRef = useRef(false);
@@ -166,8 +162,6 @@ export function useMangaData() {
           : EMPTY_DRAFT_GROUPS;
         draftGroupsRef.current = restoredGroups;
         setDraftGroups(restoredGroups);
-        sessionBaseRef.current = parsedDraft.ops.length;
-        setSessionBase(parsedDraft.ops.length);
       } catch (e) {
         console.log('Failed to load data', e);
       } finally {
@@ -266,7 +260,6 @@ export function useMangaData() {
   );
   const baseList = useMemo(() => baseListOf(seriesList, pendingOps), [seriesList, pendingOps]);
   const draftItems = useMemo(() => listDraftItems(seriesList, pendingOps), [seriesList, pendingOps]);
-  const sessionOpCount = Math.max(0, pendingOps.length - sessionBase);
 
   const record = useCallback(
     (
@@ -297,21 +290,11 @@ export function useMangaData() {
       const op = createPendingOp(label, diff, { detail: opts?.detail, historyMode });
       const prev = pendingOpsRef.current;
       const next = journalPush({ ops: prev, truncated: false }, op);
-      const dropped = prev.length + 1 - next.ops.length;
-      if (dropped > 0) {
-        sessionBaseRef.current = Math.max(0, sessionBaseRef.current - dropped);
-        setSessionBase(sessionBaseRef.current);
-      }
       // Chế độ nháp: chuẩn hóa ngay để loại op deferred triệt tiêu (net-zero),
       // giữ pendingOps sạch, không để lại viền vàng ma hay op mồ côi.
       let nextOps = next.ops;
       if (draftModeRef.current && historyMode === 'deferred') {
         const normalized = normalizeDeferredOps(nextOps);
-        const pruned = nextOps.length - normalized.length;
-        if (pruned > 0) {
-          sessionBaseRef.current = Math.max(0, sessionBaseRef.current - pruned);
-          setSessionBase(sessionBaseRef.current);
-        }
         nextOps = normalized;
       }
       commitPendingOps(nextOps);
@@ -346,68 +329,8 @@ export function useMangaData() {
     [addHistory, commitSeriesList, commitPendingOps],
   );
 
-  const undo = useCallback((): boolean => {
-    const prev = pendingOpsRef.current;
-    if (prev.length === 0) return false;
-    const { state, undoneOp } = journalUndo({ ops: prev, truncated: false });
-    if (!undoneOp) return false;
-    commitSeriesList(applyInverseChanges(undoneOp.changes, seriesListRef.current));
-    commitPendingOps(state.ops);
-    if (undoneOp.historyMode === 'now') {
-      addHistory('Đã hoàn tác', undoneOp.label);
-    }
-    return true;
-  }, [addHistory, commitSeriesList, commitPendingOps]);
-
-  const undoAll = useCallback((): boolean => {
-    const ops = pendingOpsRef.current;
-    if (ops.length === 0) return false;
-    let working = seriesListRef.current;
-    let nowCount = 0;
-    for (let i = ops.length - 1; i >= 0; i--) {
-      working = applyInverseChanges(ops[i].changes, working);
-      if (ops[i].historyMode === 'now') nowCount += 1;
-    }
-    commitSeriesList(working);
-    commitPendingOps([]);
-    sessionBaseRef.current = 0;
-    setSessionBase(0);
-    if (nowCount > 0) {
-      addHistory(`Đã hoàn tác ${ops.length} thao tác`);
-    }
-    return true;
-  }, [addHistory, commitSeriesList, commitPendingOps]);
-
-  const commit = useCallback(
-    (historyLabel?: string) => {
-      const ops = pendingOpsRef.current;
-      const deferred = ops.filter((op) => op.historyMode === 'deferred');
-      if (deferred.length === 0) return;
-      const summary = summarizePendingOps(deferred);
-      const details = `+${summary.added} / −${summary.removed} / ~${summary.modified}`;
-      addHistory(historyLabel ?? 'Đã chốt thay đổi', details);
-      commitPendingOps([]);
-      sessionBaseRef.current = 0;
-      setSessionBase(0);
-    },
-    [addHistory, commitPendingOps],
-  );
-
-  const discard = useCallback((): boolean => {
-    if (pendingOpsRef.current.length === 0) return false;
-    undoAll();
-    if (pendingOpsRef.current.length > 0) {
-      commitPendingOps([]);
-      sessionBaseRef.current = 0;
-      setSessionBase(0);
-    }
-    return true;
-  }, [undoAll, commitPendingOps]);
-
   const clear = useCallback(() => {
     commitPendingOps([]);
-    sessionBaseRef.current = 0;
-    setSessionBase(0);
   }, [commitPendingOps]);
 
   const setDraftModeOn = useCallback(() => {
@@ -427,8 +350,6 @@ export function useMangaData() {
     }
     const result = applyAll(seriesListRef.current, ops, draftGroupsRef.current);
     commitPendingOps(result.ops);
-    sessionBaseRef.current = 0;
-    setSessionBase(0);
     draftModeRef.current = false;
     setDraftMode(false);
     draftGroupsRef.current = EMPTY_DRAFT_GROUPS;
@@ -440,8 +361,6 @@ export function useMangaData() {
     const result = revertAll(seriesListRef.current, pendingOpsRef.current);
     commitSeriesList(result.list);
     commitPendingOps(result.ops);
-    sessionBaseRef.current = 0;
-    setSessionBase(0);
     draftModeRef.current = false;
     setDraftMode(false);
     draftGroupsRef.current = EMPTY_DRAFT_GROUPS;
@@ -455,8 +374,6 @@ export function useMangaData() {
       // Bất biến: draftMode tắt ⇒ không còn op deferred nào. Dọn nháp "mồ côi"
       // đã triệt tiêu (net-zero) trước khi tắt để viền vàng không còn sót.
       commitPendingOps(pendingOpsRef.current.filter((op) => op.historyMode !== 'deferred'));
-      sessionBaseRef.current = 0;
-      setSessionBase(0);
       draftModeRef.current = false;
       setDraftMode(false);
       draftGroupsRef.current = EMPTY_DRAFT_GROUPS;
@@ -614,9 +531,6 @@ export function useMangaData() {
     const ops = pendingOpsRef.current;
     if (!ops.some((op) => op.historyMode === 'deferred')) {
       clear();
-    } else {
-      sessionBaseRef.current = ops.length;
-      setSessionBase(ops.length);
     }
   }, [clear]);
 
@@ -815,14 +729,9 @@ export function useMangaData() {
     pendingDeferredSummary,
     pendingTouched,
     hasDeferredOps,
-    sessionOpCount,
     getSeriesList,
     beginSession,
     record,
-    undo,
-    undoAll,
-    commit,
-    discard,
     clear,
     addHistory,
     getGroups,

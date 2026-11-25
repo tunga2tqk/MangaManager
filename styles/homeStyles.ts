@@ -1254,24 +1254,6 @@ export const styles = StyleSheet.create({
     color: '#4338ca',
     fontWeight: '700',
   },
-  undoFeedbackWrap: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 24,
-    alignItems: 'center',
-  },
-  undoFeedbackBanner: {
-    backgroundColor: 'rgba(30, 41, 59, 0.95)',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 20,
-  },
-  undoFeedbackText: {
-    color: '#ffffff',
-    fontSize: 14,
-    fontWeight: '600',
-  },
   pendingBar: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -49,7 +49,6 @@ interface AppDataContextValue {
   pendingDeferredSummary: ChangeSummary;
   pendingTouched: TouchedByDeferred;
   hasDeferredOps: boolean;
-  sessionOpCount: number;
   draftMode: boolean;
   countDraft: number;
   baseList: MangaSeries[];
@@ -72,10 +71,6 @@ interface AppDataContextValue {
   getSeriesList: () => MangaSeries[];
   beginSession: () => void;
   record: (label: string, after: MangaSeries[], opts?: { detail?: string; history?: boolean | 'none'; historyAction?: string; historySeries?: MangaSeries }) => boolean;
-  undo: () => boolean;
-  undoAll: () => boolean;
-  commit: (historyLabel?: string) => void;
-  discard: () => boolean;
   clear: () => void;
   resetToSeed: () => boolean;
   getGroups: () => MangaSeries[];
@@ -233,7 +228,6 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     pendingDeferredSummary,
     pendingTouched,
     hasDeferredOps,
-    sessionOpCount,
     draftMode,
     countDraft,
     baseList,
@@ -257,10 +251,6 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     getSeriesList,
     beginSession,
     record,
-    undo,
-    undoAll,
-    commit,
-    discard,
     clear,
     isCyclic,
   } = useMangaData();
@@ -718,7 +708,6 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     pendingDeferredSummary,
     pendingTouched,
     hasDeferredOps,
-    sessionOpCount,
     draftMode,
     countDraft,
     baseList,
@@ -742,10 +731,6 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     getSeriesList,
     beginSession,
     record,
-    undo,
-    undoAll,
-    commit,
-    discard,
     clear,
     isCyclic,
     sizeMultiplier,
