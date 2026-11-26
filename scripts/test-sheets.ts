@@ -99,14 +99,14 @@ assert(interpretBackupResponse(classifySheetsResponse(403, '<html>Forbidden</htm
 // ---- snippet đã che trong classify ----
 const cSnipHtml = classifySheetsResponse(200, '<html>some <b>secret</b> https://x.y/z token12345678901234567890</html>');
 assert(typeof cSnipHtml.snippet === 'string' && cSnipHtml.snippet.includes('[liên kết]'), 'classify: html kèm snippet đã che URL');
-const cSnipBad = classifySheetsResponse(200, '{bad json with https://example.com/path and AKfycbzqr0ZNgFstU00LqAanL1KxdE5qoH0q9kmiABPnN7t46phLUCJfm6TVk}');
+const cSnipBad = classifySheetsResponse(200, '{bad json with https://example.com/path and FAKE_TOKEN_FOR_TESTS_FAKE_TOKEN_FOR_TESTS_FAKE_TOKEN_FOR_TESTS}');
 assert(typeof cSnipBad.snippet === 'string' && cSnipBad.snippet.includes('***'), 'classify: bad-json kèm snippet đã che token');
 
 // ---- redactSnippet ----
 const snUrl = redactSnippet('Xem tại https://script.google.com/macros/s/ABC123/exec nhé');
 assert(!snUrl.includes('script.google.com'), 'redact: che URL');
 assert(snUrl.includes('[liên kết]'), 'redact: URL thành [liên kết]');
-const token = 'AKfycbzqr0ZNgFstU00LqAanL1KxdE5qoH0q9kmiABPnN7t46phLUCJfm6TVk';
+const token = 'FAKE_TOKEN_FOR_TESTS_FAKE_TOKEN_FOR_TESTS_FAKE_TOKEN_FOR_TESTS';
 const snToken = redactSnippet(`token ${token} end`);
 assert(!snToken.includes(token), 'redact: che token dài');
 assert(snToken.includes('***'), 'redact: token thành ***');
