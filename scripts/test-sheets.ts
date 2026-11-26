@@ -6,6 +6,7 @@ import {
   isRestorePayloadOk,
   redactSnippet,
 } from '../utils/sheetsResponse';
+import { syncUserToGoogleSheets } from '../services/authService';
 
 let passed = 0;
 let failed = 0;
@@ -145,6 +146,39 @@ assert(isRestorePayloadOk(null) === false, 'isRestorePayloadOk: payload null => 
 assert(isRestorePayloadOk([1, 2]) === false, 'isRestorePayloadOk: payload mảng => không đạt');
 assert(isRestorePayloadOk('x') === false, 'isRestorePayloadOk: payload chuỗi => không đạt');
 
-console.log(`\n${passed} passed, ${failed} failed`);
-if (failed > 0) process.exit(1);
+// ---- syncUserToGoogleSheets: endpoint rỗng/khoảng trắng được bỏ qua êm ----
+const syncUserTests = async (): Promise<void> => {
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  globalThis.fetch = (async () => {
+    fetchCalls += 1;
+    return {
+      status: 200,
+      text: async () => JSON.stringify({ ok: true, action: 'user_login' }),
+    };
+  }) as unknown as typeof fetch;
+
+  try {
+    const profile = { id: 'u1', email: 'test@example.com', displayName: 'Test', photoURL: null };
+
+    const skippedEmpty = await syncUserToGoogleSheets(profile);
+    assert(skippedEmpty.skipped === true && skippedEmpty.success === true && skippedEmpty.message === '', 'sync user: endpoint rỗng -> bỏ qua (skipped)');
+    assert(fetchCalls === 0, 'sync user: endpoint rỗng không gọi fetch');
+
+    const skippedBlank = await syncUserToGoogleSheets(profile, '   ');
+    assert(skippedBlank.skipped === true && skippedBlank.success === true && skippedBlank.message === '', 'sync user: endpoint khoảng trắng -> bỏ qua (skipped)');
+    assert(fetchCalls === 0, 'sync user: endpoint khoảng trắng không gọi fetch');
+
+    const ok = await syncUserToGoogleSheets(profile, 'https://example.invalid/exec');
+    assert(fetchCalls === 1, 'sync user: endpoint hợp lệ gọi fetch đúng 1 lần');
+    assert(ok.success === true, 'sync user: endpoint hợp lệ trả về thành công');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+};
+
+syncUserTests().then(() => {
+  console.log(`\n${passed} passed, ${failed} failed`);
+  if (failed > 0) process.exit(1);
+});
 
