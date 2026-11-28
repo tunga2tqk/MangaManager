@@ -666,7 +666,7 @@ export default function SettingsScreen() {
             <View style={styles.section}>
               <Text style={styles.label}>Cỡ tập</Text>
               <Text style={styles.hint}>
-                Mức {chapterSize}/10 · tối đa {getChapterBaseColumns(chapterSize)} tập mỗi hàng (bộ có số tập nhiều chữ số có thể ít cột hơn)
+                Mức {chapterSize}/10 · tối đa {getChapterBaseColumns(chapterSize)} tập mỗi hàng (bộ có số tập nhiều chữ số có thể ít cột hơn) · áp dụng cho trang chi tiết bộ và Bộ lọc
               </Text>
 
               <View style={styles.sizeRow}>

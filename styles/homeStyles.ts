@@ -4,6 +4,9 @@ import { CELL_SIZE, GRID_GAP, GRID_PADDING, SERIES_COVER_SIZE } from '@/constant
 /** Màu viền vàng đánh dấu các mục bị thao tác "chờ chốt" (deferred) chạm tới. */
 export const PENDING_GOLD = '#f59e0b';
 
+/** Khoảng cách giữa các ô tập trong thẻ bộ lọc (FilterModal) — dùng chung cho style và phép tính số cột. */
+export const FILTER_CARD_CHAPTER_GAP = 4;
+
 export const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -427,7 +430,7 @@ export const styles = StyleSheet.create({
   filterCardChapters: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 4,
+    gap: FILTER_CARD_CHAPTER_GAP,
   },
   largePreviewImage: {
     width: '100%',

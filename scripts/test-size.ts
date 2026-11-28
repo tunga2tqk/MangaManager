@@ -7,6 +7,7 @@ import {
   getMaxColumnsForLabel,
   getChapterColumns,
   getChapterFontSize,
+  getChapterGridMetrics,
   getLongestLabelLen,
   getSpecialChapterScale,
 } from '../utils/sizeOps';
@@ -148,6 +149,141 @@ assert(Math.abs(getSpecialChapterScale(10) - 1.4) < 1e-9, 'getSpecialChapterScal
     if (getSpecialChapterScale(i + 1) <= getSpecialChapterScale(i)) monotonic = false;
   }
   assert(monotonic, 'getSpecialChapterScale: đơn điệu tăng 1..10');
+}
+
+// 12. getChapterGridMetrics
+
+// 12a. Khớp từng thành phần với 3 hàm gốc (mức 1-10 × 4 màn × nhãn 1-5, gap 10).
+{
+  let ok = true;
+  for (let level = 1; level <= 10; level += 1) {
+    for (const screen of SCREENS) {
+      for (let labelLen = 1; labelLen <= 5; labelLen += 1) {
+        const m = getChapterGridMetrics(level, screen.available, GAP, labelLen);
+        const columns = getChapterColumns(level, screen.available, GAP, labelLen);
+        const cellWidth = getChapterCellWidth(screen.available, columns, GAP);
+        const fontSize = getChapterFontSize(level, cellWidth, labelLen);
+        if (m.columns !== columns || m.cellWidth !== cellWidth || m.fontSize !== fontSize) ok = false;
+      }
+    }
+  }
+  assert(ok, 'getChapterGridMetrics: khớp 3 hàm gốc (mức 1-10 × 4 màn × nhãn 1-5, gap 10)');
+}
+
+// 12b. Khớp từng thành phần với 3 hàm gốc (gap 4).
+{
+  let ok = true;
+  for (let level = 1; level <= 10; level += 1) {
+    for (const screen of SCREENS) {
+      for (let labelLen = 1; labelLen <= 5; labelLen += 1) {
+        const m = getChapterGridMetrics(level, screen.available, 4, labelLen);
+        const columns = getChapterColumns(level, screen.available, 4, labelLen);
+        const cellWidth = getChapterCellWidth(screen.available, columns, 4);
+        const fontSize = getChapterFontSize(level, cellWidth, labelLen);
+        if (m.columns !== columns || m.cellWidth !== cellWidth || m.fontSize !== fontSize) ok = false;
+      }
+    }
+  }
+  assert(ok, 'getChapterGridMetrics: khớp 3 hàm gốc (mức 1-10 × 4 màn × nhãn 1-5, gap 4)');
+}
+
+// 12c. Bất biến columns*cellWidth + gap*(columns-1) ≤ available với gap 4.
+{
+  let ok = true;
+  for (let level = 1; level <= 10; level += 1) {
+    for (const screen of SCREENS) {
+      for (let labelLen = 1; labelLen <= 5; labelLen += 1) {
+        const m = getChapterGridMetrics(level, screen.available, 4, labelLen);
+        if (m.columns * m.cellWidth + 4 * (m.columns - 1) > screen.available) ok = false;
+      }
+    }
+  }
+  assert(ok, 'getChapterGridMetrics: bất biến ≤ available (gap 4, mọi mức × 4 màn × nhãn 1-5)');
+}
+
+// 12d. Bất biến columns*cellWidth + gap*(columns-1) ≤ available với gap 10.
+{
+  let ok = true;
+  for (let level = 1; level <= 10; level += 1) {
+    for (const screen of SCREENS) {
+      for (let labelLen = 1; labelLen <= 5; labelLen += 1) {
+        const m = getChapterGridMetrics(level, screen.available, GAP, labelLen);
+        if (m.columns * m.cellWidth + GAP * (m.columns - 1) > screen.available) ok = false;
+      }
+    }
+  }
+  assert(ok, 'getChapterGridMetrics: bất biến ≤ available (gap 10, mọi mức × 4 màn × nhãn 1-5)');
+}
+
+// 12e. fontSize ≥ 8 với gap 4 và gap 10.
+{
+  let ok = true;
+  for (const gap of [4, GAP]) {
+    for (let level = 1; level <= 10; level += 1) {
+      for (const screen of SCREENS) {
+        for (let labelLen = 1; labelLen <= 5; labelLen += 1) {
+          if (getChapterGridMetrics(level, screen.available, gap, labelLen).fontSize < 8) ok = false;
+        }
+      }
+    }
+  }
+  assert(ok, 'getChapterGridMetrics: fontSize ≥ 8 (gap 4 & 10, mọi mức × 4 màn × nhãn 1-5)');
+}
+
+// 12f. Mức 5 + nhãn ≤ 3 chữ số + gap 10 + màn ≥ 360 → 10 cột.
+assert(getChapterGridMetrics(5, 328, GAP, 1).columns === 10, 'getChapterGridMetrics: mức 5, nhãn 1, màn 360 → 10 cột');
+assert(getChapterGridMetrics(5, 328, GAP, 2).columns === 10, 'getChapterGridMetrics: mức 5, nhãn 2, màn 360 → 10 cột');
+assert(getChapterGridMetrics(5, 328, GAP, 3).columns === 10, 'getChapterGridMetrics: mức 5, nhãn 3, màn 360 → 10 cột');
+assert(getChapterGridMetrics(5, 361, GAP, 1).columns === 10, 'getChapterGridMetrics: mức 5, nhãn 1, màn 393 → 10 cột');
+assert(getChapterGridMetrics(5, 361, GAP, 2).columns === 10, 'getChapterGridMetrics: mức 5, nhãn 2, màn 393 → 10 cột');
+assert(getChapterGridMetrics(5, 361, GAP, 3).columns === 10, 'getChapterGridMetrics: mức 5, nhãn 3, màn 393 → 10 cột');
+assert(getChapterGridMetrics(5, 379, GAP, 1).columns === 10, 'getChapterGridMetrics: mức 5, nhãn 1, màn 411 → 10 cột');
+assert(getChapterGridMetrics(5, 379, GAP, 2).columns === 10, 'getChapterGridMetrics: mức 5, nhãn 2, màn 411 → 10 cột');
+assert(getChapterGridMetrics(5, 379, GAP, 3).columns === 10, 'getChapterGridMetrics: mức 5, nhãn 3, màn 411 → 10 cột');
+
+// 12g. Đầu vào lạ.
+assert(
+  getChapterGridMetrics(5, -10, GAP, 1).cellWidth === 0 &&
+    getChapterGridMetrics(5, -10, GAP, 1).columns === 1 &&
+    getChapterGridMetrics(5, -10, GAP, 1).fontSize === 8,
+  'getChapterGridMetrics: available âm → 1 cột, ô 0, cỡ chữ 8',
+);
+assert(
+  getChapterGridMetrics(5, NaN, GAP, 1).cellWidth === 0 &&
+    getChapterGridMetrics(5, NaN, GAP, 1).columns === 1 &&
+    getChapterGridMetrics(5, NaN, GAP, 1).fontSize === 8,
+  'getChapterGridMetrics: available NaN → 1 cột, ô 0, cỡ chữ 8',
+);
+assert(
+  getChapterGridMetrics(5, 328, GAP, 0).columns === 10 &&
+    getChapterGridMetrics(5, 328, GAP, 0).fontSize === 10,
+  'getChapterGridMetrics: labelLen 0 → coi như 1 chữ số (màn 360 → 10 cột, cỡ 10)',
+);
+
+// 12h. Giá trị cụ thể khớp các hàm gốc.
+{
+  const a = getChapterGridMetrics(5, 328, GAP, 1);
+  assert(a.columns === 10 && a.cellWidth === 23 && a.fontSize === 10, 'getChapterGridMetrics: mức 5, 360, nhãn 1 → {10, 23, 10}');
+}
+{
+  const a = getChapterGridMetrics(5, 288, GAP, 4);
+  assert(a.columns === 9 && a.cellWidth === 23 && a.fontSize === 8, 'getChapterGridMetrics: mức 5, 320, nhãn 4 → {9, 23, 8}');
+}
+{
+  const a = getChapterGridMetrics(1, 328, GAP, 1);
+  assert(a.columns === 14 && a.cellWidth === 14 && a.fontSize === 8, 'getChapterGridMetrics: mức 1, 360, nhãn 1 → {14, 14, 8}');
+}
+{
+  const a = getChapterGridMetrics(10, 379, GAP, 1);
+  assert(a.columns === 5 && a.cellWidth === 67 && a.fontSize === 16, 'getChapterGridMetrics: mức 10, 411, nhãn 1 → {5, 67, 16}');
+}
+{
+  const a = getChapterGridMetrics(10, 288, GAP, 1);
+  assert(a.columns === 5 && a.cellWidth === 49 && a.fontSize === 16, 'getChapterGridMetrics: mức 10, 320, nhãn 1 → {5, 49, 16}');
+}
+{
+  const a = getChapterGridMetrics(5, 328, 4, 1);
+  assert(a.columns === 10 && a.cellWidth === 29 && a.fontSize === 10, 'getChapterGridMetrics: mức 5, 360, nhãn 1, gap 4 → {10, 29, 10}');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -1985,6 +1985,7 @@ export default function HomeScreen() {
         onRemoveGroup={removeGroup}
         onAddTagToGroup={addTagToGroup}
         onRemoveTagFromGroup={removeTagFromGroup}
+        chapterSize={chapterSize}
       />
 
       <SeriesPickerModal

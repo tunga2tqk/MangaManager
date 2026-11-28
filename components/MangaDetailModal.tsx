@@ -6,9 +6,7 @@ import { SCREEN_WIDTH } from '@/constants/layout';
 import { PENDING_GOLD } from '@/styles/homeStyles';
 import type { Chapter, MangaSeries } from '@/types';
 import {
-  getChapterCellWidth,
-  getChapterColumns,
-  getChapterFontSize,
+  getChapterGridMetrics,
   getLongestLabelLen,
   getSpecialChapterScale,
 } from '@/utils/sizeOps';
@@ -185,9 +183,7 @@ export default function MangaDetailModal({
   // Bề rộng khả dụng thật của lưới tập = chiều ngang modal (full-screen) trừ padding 2 bên.
   const chapterGrid = useMemo(() => {
     const available = SCREEN_WIDTH - GRID_PADDING * 2;
-    const columns = getChapterColumns(chapterSize, available, GRID_GAP, chapterLabelLen);
-    const cellWidth = getChapterCellWidth(available, columns, GRID_GAP);
-    const fontSize = getChapterFontSize(chapterSize, cellWidth, chapterLabelLen);
+    const { cellWidth, fontSize } = getChapterGridMetrics(chapterSize, available, GRID_GAP, chapterLabelLen);
     return { cellWidth, fontSize };
   }, [chapterSize, chapterLabelLen]);
 

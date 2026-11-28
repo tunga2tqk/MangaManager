@@ -96,6 +96,25 @@ export function getChapterFontSize(level: number, cellWidth: number, labelLen: n
 }
 
 /**
+ * Tổng hợp số cột, bề rộng ô và cỡ chữ của lưới tập từ các hàm gốc.
+ * Không import react-native; đúng thứ tự tính toán như trang chi tiết:
+ *   columns  = getChapterColumns(level, available, gap, labelLen)
+ *   cellWidth = getChapterCellWidth(available, columns, gap)
+ *   fontSize  = getChapterFontSize(level, cellWidth, labelLen)
+ */
+export function getChapterGridMetrics(
+  level: number,
+  available: number,
+  gap: number,
+  labelLen: number,
+): { columns: number; cellWidth: number; fontSize: number } {
+  const columns = getChapterColumns(level, available, gap, labelLen);
+  const cellWidth = getChapterCellWidth(available, columns, gap);
+  const fontSize = getChapterFontSize(level, cellWidth, labelLen);
+  return { columns, cellWidth, fontSize };
+}
+
+/**
  * Độ dài chuỗi dài nhất của các số hữu hạn (xử lý được số thập phân 5.5 → 3 và số âm).
  * Mảng rỗng → 1.
  */

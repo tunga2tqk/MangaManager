@@ -4,8 +4,10 @@ import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'reac
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ChapterCell } from '@/components/MangaDetailModal';
-import { styles } from '@/styles/homeStyles';
+import { GRID_PADDING, SCREEN_WIDTH } from '@/constants/layout';
+import { FILTER_CARD_CHAPTER_GAP, styles } from '@/styles/homeStyles';
 import { initialBoxCount, nextBoxCount } from '@/utils/progressiveOps';
+import { getChapterGridMetrics, getLongestLabelLen } from '@/utils/sizeOps';
 import type { AttributeGroup, MangaSeries } from '@/types';
 
 function FilterTagChip({
@@ -41,6 +43,7 @@ interface FilterModalProps {
   allTags: string[];
   dimmedUngroupedTags: Set<string>;
   baseFontSize: number;
+  chapterSize: number;
   selectedFilterTags: string[];
   setSelectedFilterTags: React.Dispatch<React.SetStateAction<string[]>>;
   showMissingPanel: boolean;
@@ -64,9 +67,18 @@ interface FilterModalProps {
 const INITIAL_CELL_BUDGET = 30;
 const STEP_CELL_BUDGET = 45;
 
+// Bề rộng khả dụng của lưới ô tập trong một thẻ bộ = SCREEN_WIDTH trừ tổng lề/padding/border
+// ngang của các container cha từ màn hình đến filterCardChapters:
+//  - styles.fullscreenModalContent.padding = GRID_PADDING (16) × 2  (styles/homeStyles.ts:372-374)
+//  - styles.filterCard.paddingHorizontal = 8 × 2                  (styles/homeStyles.ts:402)
+//  - styles.filterCard.borderWidth = 1 × 2                        (styles/homeStyles.ts:404)
+// (SafeAreaView styles.fullscreenModal không có padding ngang; inset trái/phải = 0 ở dọc màn.)
+const FILTER_GRID_HORIZONTAL_INSET = GRID_PADDING * 2 + 8 * 2 + 1 * 2; // = 50
+
 type PanelRow = {
   series: MangaSeries;
   chapters: MangaSeries['chapters'];
+  metrics: { cellWidth: number; fontSize: number };
 };
 
 function FilterModal({
@@ -77,6 +89,7 @@ function FilterModal({
   allTags,
   dimmedUngroupedTags,
   baseFontSize,
+  chapterSize,
   selectedFilterTags,
   setSelectedFilterTags,
   showMissingPanel,
@@ -104,6 +117,20 @@ function FilterModal({
   const [visibleBoxCount, setVisibleBoxCount] = useState(0);
   const [lastPanelKey, setLastPanelKey] = useState('closed');
 
+  // Tính metrics lưới ô tập cho một bộ: nhãn dài nhất lấy từ TOÀN BỘ chapters của bộ
+  // (cùng nguồn như trang chi tiết), rồi gọi getChapterGridMetrics với bề rộng khả dụng
+  // của thẻ bộ và gap dùng chung FILTER_CARD_CHAPTER_GAP.
+  const computeRowMetrics = (series: MangaSeries) => {
+    const labelLen = getLongestLabelLen(series.chapters.map((c) => c.number));
+    const { cellWidth, fontSize } = getChapterGridMetrics(
+      chapterSize,
+      SCREEN_WIDTH - FILTER_GRID_HORIZONTAL_INSET,
+      FILTER_CARD_CHAPTER_GAP,
+      labelLen,
+    );
+    return { cellWidth, fontSize };
+  };
+
   // Dữ liệu panel đang hiển thị; trả mảng rỗng khi modal ẩn để không tính toán vô ích.
   const visiblePanelRows = useMemo<PanelRow[]>(() => {
     if (!visible) return [];
@@ -126,7 +153,11 @@ function FilterModal({
               : missing.filter((ch) => tagsMatch(ch.tags, selectedFilterTags, filterMatchMode)))
           : missing;
         if (displayedMissing.length === 0) return;
-        rows.push({ series, chapters: displayedMissing });
+        rows.push({
+          series,
+          chapters: displayedMissing,
+          metrics: computeRowMetrics(series),
+        });
       });
     } else {
       seriesList.forEach((series) => {
@@ -137,11 +168,15 @@ function FilterModal({
               : series.chapters.filter((ch) => tagsMatch(ch.tags, selectedFilterTags, filterMatchMode)))
           : series.chapters;
         if (chaptersToShow.length === 0) return;
-        rows.push({ series, chapters: chaptersToShow });
+        rows.push({
+          series,
+          chapters: chaptersToShow,
+          metrics: computeRowMetrics(series),
+        });
       });
     }
     return rows;
-  }, [visible, showMissingPanel, seriesList, selectedFilterTags, filterMatchMode, tagsMatch]);
+  }, [visible, showMissingPanel, seriesList, selectedFilterTags, filterMatchMode, tagsMatch, chapterSize]);
 
   const cellCounts = useMemo(() => visiblePanelRows.map((row) => row.chapters.length), [visiblePanelRows]);
   const cellCountsRef = useRef<number[]>(cellCounts);
@@ -216,8 +251,8 @@ function FilterModal({
           <ChapterCell
             key={c.number}
             chapter={c}
-            size={28}
-            fontSize={11}
+            cellWidth={row.metrics.cellWidth}
+            fontSize={row.metrics.fontSize}
             onPress={() => onSelectSeries(row.series.id)}
           />
         ))}
