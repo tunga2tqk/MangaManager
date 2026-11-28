@@ -411,6 +411,18 @@ export default function HomeScreen() {
     setScreen('detail');
   };
 
+  // Đóng modal Bộ lọc (tham chiếu ổn định cho React.memo).
+  const handleCloseFilterModal = useCallback(() => setShowFilterModal(false), []);
+
+  // Chọn bộ truyện từ modal Bộ lọc: mở chi tiết rồi đóng modal.
+  const handleFilterSelectSeries = useCallback((id: string) => {
+    setDetailStack([id]);
+    setSelectedId(id);
+    setChapterFilter('all');
+    setScreen('detail');
+    setShowFilterModal(false);
+  }, []);
+
   // Đẩy thêm id vào ngăn xếp (đi sâu vào con / tổ tiên qua breadcrumb).
   const pushDetail = (id: string) => {
     setDetailStack((prev) => [...prev, id]);
@@ -542,18 +554,6 @@ export default function HomeScreen() {
     seriesList.forEach((s) => s.chapters.forEach((ch) => (ch.tags || []).forEach((t) => t && tags.add(t))));
     return Array.from(tags);
   }, [seriesList]);
-
-  // Helper: normalize tag strings for comparison
-  const normalizeTag = (t?: string) => (t || '').toLowerCase().trim();
-  const tagsArrayNormalized = (arr?: string[]) => (arr || []).map((t) => normalizeTag(t));
-
-  const tagsMatch = (itemTags?: string[], activeTags?: string[], mode: 'any'|'all' = 'any') => {
-    const a = tagsArrayNormalized(itemTags);
-    const act = (activeTags || []).map((t) => normalizeTag(t));
-    if (act.length === 0) return false;
-    if (mode === 'any') return a.some((t) => act.includes(t));
-    return act.every((tag) => a.includes(tag));
-  };
 
   const getMatchingCountForTags = useCallback(
     (testTags: string[], mode: 'any' | 'all', missingOnly: boolean) => {
@@ -1962,7 +1962,7 @@ export default function HomeScreen() {
       {/* Modal lọc */}
       <FilterModal
         visible={showFilterModal}
-        onClose={() => setShowFilterModal(false)}
+        onClose={handleCloseFilterModal}
         seriesList={seriesList}
         attributeGroups={attributeGroups}
         allTags={allTags}
@@ -1980,7 +1980,7 @@ export default function HomeScreen() {
         setExpandedGroupIds={setExpandedGroupIds}
         getMatchingCountForTags={getMatchingCountForTags}
         tagsMatch={tagsMatch}
-        onSelectSeries={(id) => { openSeriesOrGroup(id); setShowFilterModal(false); }}
+        onSelectSeries={handleFilterSelectSeries}
         onAddGroup={addGroup}
         onRemoveGroup={removeGroup}
         onAddTagToGroup={addTagToGroup}

@@ -1,10 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ChapterCell } from '@/components/MangaDetailModal';
 import { styles } from '@/styles/homeStyles';
+import { initialBoxCount, nextBoxCount } from '@/utils/progressiveOps';
 import type { AttributeGroup, MangaSeries } from '@/types';
 
 function FilterTagChip({
@@ -59,7 +60,16 @@ interface FilterModalProps {
   onRemoveTagFromGroup?: (groupId: string, tag: string) => void;
 }
 
-export default function FilterModal({
+// Ngân sách số ô (chapter cell) cho lần commit đầu và mỗi bước dựng lũy tiến.
+const INITIAL_CELL_BUDGET = 30;
+const STEP_CELL_BUDGET = 45;
+
+type PanelRow = {
+  series: MangaSeries;
+  chapters: MangaSeries['chapters'];
+};
+
+function FilterModal({
   visible,
   onClose,
   seriesList,
@@ -89,6 +99,76 @@ export default function FilterModal({
   const [newGroupNameInput, setNewGroupNameInput] = useState('');
   const [addGroupError, setAddGroupError] = useState('');
   const [selectingTagForGroupId, setSelectingTagForGroupId] = useState<string | null>(null);
+
+  // Số hộp đã hiển thị của panel đang bật (dựng lũy tiến để tránh lag khi mở Bộ lọc).
+  const [visibleBoxCount, setVisibleBoxCount] = useState(0);
+  const [lastPanelKey, setLastPanelKey] = useState('closed');
+
+  // Dữ liệu panel đang hiển thị; trả mảng rỗng khi modal ẩn để không tính toán vô ích.
+  const visiblePanelRows = useMemo<PanelRow[]>(() => {
+    if (!visible) return [];
+    const rows: PanelRow[] = [];
+    if (showMissingPanel) {
+      seriesList.forEach((series) => {
+        if (series.isGroup === true) return;
+        const missing = series.chapters.filter((c) => c.status === 'missing');
+        if (missing.length === 0) return;
+        let includeSeries = true;
+        if (selectedFilterTags.length > 0) {
+          const seriesTagsMatch = tagsMatch(series.tags, selectedFilterTags, filterMatchMode);
+          const chapterTagsMatch = missing.some((ch) => tagsMatch(ch.tags, selectedFilterTags, filterMatchMode));
+          includeSeries = seriesTagsMatch || chapterTagsMatch;
+        }
+        if (!includeSeries) return;
+        const displayedMissing = selectedFilterTags.length > 0
+          ? (tagsMatch(series.tags, selectedFilterTags, filterMatchMode)
+              ? missing
+              : missing.filter((ch) => tagsMatch(ch.tags, selectedFilterTags, filterMatchMode)))
+          : missing;
+        if (displayedMissing.length === 0) return;
+        rows.push({ series, chapters: displayedMissing });
+      });
+    } else {
+      seriesList.forEach((series) => {
+        if (series.isGroup === true) return;
+        const chaptersToShow = selectedFilterTags.length > 0
+          ? (tagsMatch(series.tags, selectedFilterTags, filterMatchMode)
+              ? series.chapters
+              : series.chapters.filter((ch) => tagsMatch(ch.tags, selectedFilterTags, filterMatchMode)))
+          : series.chapters;
+        if (chaptersToShow.length === 0) return;
+        rows.push({ series, chapters: chaptersToShow });
+      });
+    }
+    return rows;
+  }, [visible, showMissingPanel, seriesList, selectedFilterTags, filterMatchMode, tagsMatch]);
+
+  const cellCounts = useMemo(() => visiblePanelRows.map((row) => row.chapters.length), [visiblePanelRows]);
+  const cellCountsRef = useRef<number[]>(cellCounts);
+  cellCountsRef.current = cellCounts;
+
+  // Reset số hộp về mức ban đầu khi mở/đóng modal hoặc chuyển panel (điều chỉnh state ngay trong render).
+  const panelKey = visible ? (showMissingPanel ? 'missing' : 'all') : 'closed';
+  if (lastPanelKey !== panelKey) {
+    setLastPanelKey(panelKey);
+    setVisibleBoxCount(visible ? initialBoxCount(cellCounts, INITIAL_CELL_BUDGET) : 0);
+  }
+
+  // Dựng lũy tiến: sau mỗi khung hình tăng dần số hộp cho đến khi hiển thị hết panel.
+  useEffect(() => {
+    if (!visible) return;
+    const total = cellCounts.length;
+    const clamped = Math.min(visibleBoxCount, total);
+    if (clamped !== visibleBoxCount) {
+      setVisibleBoxCount(clamped);
+      return;
+    }
+    if (clamped >= total) return;
+    const rafId = requestAnimationFrame(() => {
+      setVisibleBoxCount((prev) => nextBoxCount(cellCountsRef.current, prev, STEP_CELL_BUDGET));
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [visible, visibleBoxCount, cellCounts.length]);
 
   const handleConfirmAddGroup = () => {
     const name = newGroupNameInput.trim();
@@ -122,8 +202,35 @@ export default function FilterModal({
   };
 
   const activeAddTagGroup = attributeGroups.find((g) => g.id === selectingTagForGroupId);
+
+  const renderPanelCard = (row: PanelRow) => (
+    <Pressable
+      key={row.series.id}
+      style={({ pressed }) => [styles.filterCard, pressed && { opacity: 0.85 }]}
+      onPress={() => onSelectSeries(row.series.id)}>
+      <Pressable style={styles.filterCardTitleContainer} onPress={() => onSelectSeries(row.series.id)}>
+        <Text style={[styles.filterCardTitle, { fontSize: baseFontSize }]} numberOfLines={1}>{row.series.name}</Text>
+      </Pressable>
+      <View style={styles.filterCardChapters}>
+        {row.chapters.map((c) => (
+          <ChapterCell
+            key={c.number}
+            chapter={c}
+            size={28}
+            fontSize={11}
+            onPress={() => onSelectSeries(row.series.id)}
+          />
+        ))}
+      </View>
+    </Pressable>
+  );
+
   return (
-    <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent={false}
+      onRequestClose={onClose}>
       <SafeAreaView style={styles.fullscreenModal}>
         <View style={styles.modalHeader}>
           <Text style={styles.modalTitle}>Bộ lọc</Text>
@@ -432,88 +539,21 @@ export default function FilterModal({
           {showMissingPanel ? (
             <View style={{ marginTop: 12 }}>
               <View style={{ marginTop: 8 }}>
-                {(() => {
-                  const rows: React.ReactElement[] = [];
-                  seriesList.forEach((series) => {
-                    if (series.isGroup === true) return;
-                    const missing = series.chapters.filter((c) => c.status === 'missing');
-                    if (missing.length === 0) return;
-                    let includeSeries = true;
-                    if (selectedFilterTags.length > 0) {
-                      const seriesTagsMatch = tagsMatch(series.tags, selectedFilterTags, filterMatchMode);
-                      const chapterTagsMatch = missing.some((ch) => tagsMatch(ch.tags, selectedFilterTags, filterMatchMode));
-                      includeSeries = seriesTagsMatch || chapterTagsMatch;
-                    }
-                    if (!includeSeries) return;
-
-                    const displayedMissing = selectedFilterTags.length > 0
-                      ? (tagsMatch(series.tags, selectedFilterTags, filterMatchMode) ? missing : missing.filter((ch) => tagsMatch(ch.tags, selectedFilterTags, filterMatchMode)))
-                      : missing;
-                    if (displayedMissing.length === 0) return;
-
-                    rows.push(
-                      <Pressable
-                        key={series.id}
-                        style={({ pressed }) => [styles.filterCard, pressed && { opacity: 0.85 }]}
-                        onPress={() => onSelectSeries(series.id)}>
-                        <Pressable style={styles.filterCardTitleContainer} onPress={() => onSelectSeries(series.id)}>
-                          <Text style={[styles.filterCardTitle, { fontSize: baseFontSize }]} numberOfLines={1}>{series.name}</Text>
-                        </Pressable>
-                        <View style={styles.filterCardChapters}>
-                          {displayedMissing.map((c) => (
-                            <ChapterCell
-                              key={c.number}
-                              chapter={c}
-                              size={28}
-                              fontSize={11}
-                              onPress={() => onSelectSeries(series.id)}
-                            />
-                          ))}
-                        </View>
-                      </Pressable>
-                    );
-                  });
-                  if (rows.length === 0) return <Text style={styles.emptySubtitle}>Không có bộ truyện thiếu theo bộ lọc</Text>;
-                  return rows;
-                })()}
+                {visiblePanelRows.length === 0 ? (
+                  <Text style={styles.emptySubtitle}>Không có bộ truyện thiếu theo bộ lọc</Text>
+                ) : (
+                  visiblePanelRows.slice(0, visibleBoxCount).map(renderPanelCard)
+                )}
               </View>
             </View>
           ) : (
             <View style={{ marginTop: 12 }}>
               <View style={{ marginTop: 8 }}>
-                {(() => {
-                  const rows: React.ReactElement[] = [];
-                  seriesList.forEach((series) => {
-                    if (series.isGroup === true) return;
-                    const chaptersToShow = selectedFilterTags.length > 0
-                      ? (tagsMatch(series.tags, selectedFilterTags, filterMatchMode) ? series.chapters : series.chapters.filter((ch) => tagsMatch(ch.tags, selectedFilterTags, filterMatchMode)))
-                      : series.chapters;
-                    if (chaptersToShow.length === 0) return;
-                    rows.push(
-                      <Pressable
-                        key={series.id}
-                        style={({ pressed }) => [styles.filterCard, pressed && { opacity: 0.85 }]}
-                        onPress={() => onSelectSeries(series.id)}>
-                        <Pressable style={styles.filterCardTitleContainer} onPress={() => onSelectSeries(series.id)}>
-                          <Text style={[styles.filterCardTitle, { fontSize: baseFontSize }]} numberOfLines={1}>{series.name}</Text>
-                        </Pressable>
-                        <View style={styles.filterCardChapters}>
-                          {chaptersToShow.map((c) => (
-                            <ChapterCell
-                              key={c.number}
-                              chapter={c}
-                              size={28}
-                              fontSize={11}
-                              onPress={() => onSelectSeries(series.id)}
-                            />
-                          ))}
-                        </View>
-                      </Pressable>
-                    );
-                  });
-                  if (rows.length === 0) return <Text style={styles.emptySubtitle}>Không có chương theo bộ lọc</Text>;
-                  return rows;
-                })()}
+                {visiblePanelRows.length === 0 ? (
+                  <Text style={styles.emptySubtitle}>Không có chương theo bộ lọc</Text>
+                ) : (
+                  visiblePanelRows.slice(0, visibleBoxCount).map(renderPanelCard)
+                )}
               </View>
             </View>
           )}
@@ -648,3 +688,5 @@ export default function FilterModal({
     </Modal>
   );
 }
+
+export default memo(FilterModal);
