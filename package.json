@@ -15,7 +15,8 @@
     "test:log": "tsx scripts/test-log.ts",
     "test:search": "tsx scripts/test-search.ts",
     "test:export": "tsx scripts/test-export.ts",
-    "test:sheets": "tsx scripts/test-sheets.ts"
+    "test:sheets": "tsx scripts/test-sheets.ts",
+    "test:size": "tsx scripts/test-size.ts"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",

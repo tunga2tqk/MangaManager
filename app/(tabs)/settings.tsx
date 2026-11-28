@@ -26,6 +26,14 @@ import { readPickedFileText } from '@/utils/readPickedFileText';
 import { mergeImportedSeries, parseImportJson, type SkippedImportItem } from '@/utils/importOps';
 import type { AttributeGroup, MangaSeries, Chapter, SpecialChapter } from '@/types';
 import { classifySheetsResponse, interpretPingResponse } from '@/utils/sheetsResponse';
+import { GRID_GAP, GRID_PADDING, SCREEN_WIDTH } from '@/constants/layout';
+import {
+  getChapterBaseColumns,
+  getChapterCellWidth,
+  getChapterColumns,
+  getChapterFontSize,
+  getSeriesColumns,
+} from '@/utils/sizeOps';
 
 // Helper to parse a CSV line, handling quotes and commas properly
 function parseCsvLine(line: string): string[] {
@@ -76,8 +84,10 @@ export default function SettingsScreen() {
     clear,
     attributeGroups,
     setAttributeGroups,
-    sizeMultiplier,
-    handleSizeChange,
+    seriesSize,
+    chapterSize,
+    handleSeriesSizeChange,
+    handleChapterSizeChange,
     backupEndpoint,
     setBackupEndpoint,
     lastBackupDate,
@@ -406,11 +416,28 @@ export default function SettingsScreen() {
     setInputAndroidClientId(androidClientId);
   }, [webClientId, androidClientId]);
 
-  const sizeScale = sizeMultiplier / 5;
-  const chapterFontSize = Math.round(
-    6 + (Math.min(10, Math.max(1, sizeMultiplier)) - 1) * 1.11,
+  const seriesPreviewScale = seriesSize / 5;
+  const seriesPreviewBoxSize = Math.max(24, Math.min(48, 72 * seriesPreviewScale * 0.5));
+
+  // Preview Cỡ tập theo trường hợp xấu nhất (nhãn 4 chữ số).
+  const chapterPreviewLabelLen = 4;
+  const chapterPreviewAvailable = SCREEN_WIDTH - GRID_PADDING * 2;
+  const chapterPreviewColumns = getChapterColumns(
+    chapterSize,
+    chapterPreviewAvailable,
+    GRID_GAP,
+    chapterPreviewLabelLen,
   );
-  const previewBoxSize = Math.max(24, Math.min(48, 72 * sizeScale * 0.5));
+  const chapterPreviewCellWidth = getChapterCellWidth(
+    chapterPreviewAvailable,
+    chapterPreviewColumns,
+    GRID_GAP,
+  );
+  const chapterPreviewFontSize = getChapterFontSize(
+    chapterSize,
+    chapterPreviewCellWidth,
+    chapterPreviewLabelLen,
+  );
 
   const handleAddAttributeGroup = () => {
     const trimmed = newGroupName.trim();
@@ -596,9 +623,9 @@ export default function SettingsScreen() {
             </View>
 
             <View style={styles.section}>
-              <Text style={styles.label}>Kích thước icon bộ truyện và tập truyện</Text>
+              <Text style={styles.label}>Cỡ bộ truyện</Text>
               <Text style={styles.hint}>
-                Chọn kích thước từ 1 (nhỏ nhất) đến 10 (lớn nhất). Mặc định là 5.
+                Mức {seriesSize}/10 · {getSeriesColumns(seriesSize)} bộ mỗi hàng
               </Text>
 
               <View style={styles.sizeRow}>
@@ -607,13 +634,13 @@ export default function SettingsScreen() {
                     key={value}
                     style={[
                       styles.sizeOption,
-                      sizeMultiplier === value && styles.sizeOptionActive,
+                      seriesSize === value && styles.sizeOptionActive,
                     ]}
-                    onPress={() => handleSizeChange(value)}>
+                    onPress={() => handleSeriesSizeChange(value)}>
                     <Text
                       style={[
                         styles.sizeOptionText,
-                        sizeMultiplier === value && styles.sizeOptionTextActive,
+                        seriesSize === value && styles.sizeOptionTextActive,
                       ]}>
                       {value}
                     </Text>
@@ -624,22 +651,54 @@ export default function SettingsScreen() {
               <View style={styles.previewRow}>
                 <View style={styles.previewItem}>
                   <View
-                    style={[styles.previewBox, { width: previewBoxSize, height: previewBoxSize }]}>
+                    style={[styles.previewBox, { width: seriesPreviewBoxSize, height: seriesPreviewBoxSize }]}>
                     <Ionicons
                       name="library"
-                      size={Math.max(14, Math.round(20 * sizeScale))}
+                      size={Math.max(14, Math.round(20 * seriesPreviewScale))}
                       color="#6366f1"
                     />
                   </View>
                   <Text style={styles.previewLabel}>Bộ truyện</Text>
                 </View>
-                <View style={styles.previewItem}>
-                  <ChapterCell
-                    chapter={{ number: 1, status: 'owned' }}
-                    fontSize={chapterFontSize}
-                  />
-                  <Text style={styles.previewLabel}>Tập truyện</Text>
-                </View>
+              </View>
+            </View>
+
+            <View style={styles.section}>
+              <Text style={styles.label}>Cỡ tập</Text>
+              <Text style={styles.hint}>
+                Mức {chapterSize}/10 · tối đa {getChapterBaseColumns(chapterSize)} tập mỗi hàng (bộ có số tập nhiều chữ số có thể ít cột hơn)
+              </Text>
+
+              <View style={styles.sizeRow}>
+                {Array.from({ length: 10 }, (_, i) => i + 1).map((value) => (
+                  <Pressable
+                    key={value}
+                    style={[
+                      styles.sizeOption,
+                      chapterSize === value && styles.sizeOptionActive,
+                    ]}
+                    onPress={() => handleChapterSizeChange(value)}>
+                    <Text
+                      style={[
+                        styles.sizeOptionText,
+                        chapterSize === value && styles.sizeOptionTextActive,
+                      ]}>
+                      {value}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <View style={styles.previewRow}>
+                {['7', '42', '123', '1234'].map((label) => (
+                  <View key={label} style={styles.previewItem}>
+                    <ChapterCell
+                      chapter={{ number: Number(label), status: 'owned' }}
+                      cellWidth={chapterPreviewCellWidth}
+                      fontSize={chapterPreviewFontSize}
+                    />
+                  </View>
+                ))}
               </View>
             </View>
 

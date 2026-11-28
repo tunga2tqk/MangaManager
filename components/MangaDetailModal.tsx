@@ -1,9 +1,17 @@
 import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { SCREEN_WIDTH } from '@/constants/layout';
 import { PENDING_GOLD } from '@/styles/homeStyles';
 import type { Chapter, MangaSeries } from '@/types';
+import {
+  getChapterCellWidth,
+  getChapterColumns,
+  getChapterFontSize,
+  getLongestLabelLen,
+  getSpecialChapterScale,
+} from '@/utils/sizeOps';
 
 const GRID_PADDING = 16;
 const GRID_GAP = 10;
@@ -21,7 +29,7 @@ interface MangaDetailModalProps {
   total: number;
   chapterFilter: ChapterFilter;
   filteredChapters: Chapter[];
-  chapterFontSize: number;
+  chapterSize: number;
   path?: MangaSeries[];
   children?: MangaSeries[];
   onBack: () => void;
@@ -44,6 +52,7 @@ export function ChapterCell({
   onLongPress,
   size,
   fontSize,
+  cellWidth,
   highlighted = false,
 }: {
   chapter: Chapter;
@@ -51,6 +60,7 @@ export function ChapterCell({
   onLongPress?: () => void;
   size?: number;
   fontSize?: number;
+  cellWidth?: number;
   highlighted?: boolean;
 }) {
   const isOwned = chapter.status === 'owned';
@@ -59,15 +69,18 @@ export function ChapterCell({
 
   const numStr = String(chapter.number);
   const is3DigitsPlus = numStr.length >= 3;
+  const isFixedWidth = cellWidth !== undefined;
 
   const baseFontSize = fontSize ?? 14;
   const effectiveFontSize = size
     ? (is3DigitsPlus ? Math.min(baseFontSize, Math.round(size * (numStr.length === 3 ? 0.34 : 0.30))) : baseFontSize)
     : baseFontSize;
 
-  const paddingHorizontal = size
-    ? (is3DigitsPlus ? 1 : Math.max(2, Math.round(effectiveFontSize * 0.2)))
-    : Math.max(4, Math.round(effectiveFontSize * 0.5));
+  const paddingHorizontal = isFixedWidth
+    ? 0
+    : size
+      ? (is3DigitsPlus ? 1 : Math.max(2, Math.round(effectiveFontSize * 0.2)))
+      : Math.max(4, Math.round(effectiveFontSize * 0.5));
   const paddingVertical = size
     ? 2
     : Math.max(2, Math.round(effectiveFontSize * 0.3));
@@ -81,8 +94,10 @@ export function ChapterCell({
         {
           paddingHorizontal,
           paddingVertical,
-          minWidth: size ? size : Math.max(Math.round(effectiveFontSize * 1.8), Math.round(effectiveFontSize * 0.7 * numStr.length + paddingHorizontal * 2)),
         },
+        isFixedWidth
+          ? { width: cellWidth }
+          : { minWidth: size ? size : Math.max(Math.round(effectiveFontSize * 1.8), Math.round(effectiveFontSize * 0.7 * numStr.length + paddingHorizontal * 2)) },
         size ? { width: size, height: size } : null,
         isOwned ? styles.chapterCellOwned : styles.chapterCellMissing,
         highlighted && styles.chapterCellPending,
@@ -125,7 +140,7 @@ export default function MangaDetailModal({
   total,
   chapterFilter,
   filteredChapters,
-  chapterFontSize,
+  chapterSize,
   path,
   children,
   onBack,
@@ -160,6 +175,23 @@ export default function MangaDetailModal({
   const visibleSpecialChapters = isTrial
     ? specialChapters.filter((chapter) => highlightedSpecialIdSet.has(chapter.id))
     : specialChapters;
+
+  // Độ dài nhãn dài nhất của số tập của bộ (tính MỘT lần cho cả bộ).
+  const chapterLabelLen = useMemo(
+    () => getLongestLabelLen(series.chapters.map((c) => c.number)),
+    [series.chapters],
+  );
+
+  // Bề rộng khả dụng thật của lưới tập = chiều ngang modal (full-screen) trừ padding 2 bên.
+  const chapterGrid = useMemo(() => {
+    const available = SCREEN_WIDTH - GRID_PADDING * 2;
+    const columns = getChapterColumns(chapterSize, available, GRID_GAP, chapterLabelLen);
+    const cellWidth = getChapterCellWidth(available, columns, GRID_GAP);
+    const fontSize = getChapterFontSize(chapterSize, cellWidth, chapterLabelLen);
+    return { cellWidth, fontSize };
+  }, [chapterSize, chapterLabelLen]);
+
+  const specialScale = getSpecialChapterScale(chapterSize);
 
   const filterOptions: { key: ChapterFilter; label: string }[] = [
     { key: 'all', label: 'Tất cả' },
@@ -289,7 +321,8 @@ export default function MangaDetailModal({
                 <ChapterCell
                   key={item.number}
                   chapter={item}
-                  fontSize={chapterFontSize}
+                  cellWidth={chapterGrid.cellWidth}
+                  fontSize={chapterGrid.fontSize}
                   onPress={() => onChapterPress(item.number)}
                   onLongPress={() => onChapterPress(item.number)}
                   highlighted={highlightedChapterNumberSet.has(item.number)}
@@ -313,6 +346,10 @@ export default function MangaDetailModal({
                       key={chapter.id}
                       style={[
                         styles.specialChapter,
+                        {
+                          paddingHorizontal: Math.round(14 * specialScale),
+                          paddingVertical: Math.round(12 * specialScale),
+                        },
                         chapter.status === 'owned' && styles.specialChapterOwned,
                         highlightedSpecialIdSet.has(chapter.id) && styles.specialChapterPending,
                       ]}
@@ -323,7 +360,7 @@ export default function MangaDetailModal({
                         size={20}
                         color={chapter.status === 'owned' ? STATUS_COLORS.owned : STATUS_COLORS.missing}
                       />
-                      <Text style={styles.specialChapterName}>{chapter.name}</Text>
+                      <Text style={[styles.specialChapterName, { fontSize: Math.round(14 * specialScale) }]}>{chapter.name}</Text>
                       {spHasDuplicate && (
                         <View style={styles.duplicateBadge}>
                           <Text style={styles.duplicateBadgeText}>{spCount}</Text>

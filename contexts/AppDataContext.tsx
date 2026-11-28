@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Alert, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -22,6 +22,7 @@ import type { DraftItem, DraftGroupsState } from '@/utils/draftOps';
 import { makeBackupFileName } from '@/utils/exportFileName';
 import { buildExportJsonContent } from '@/utils/exportOps';
 import { classifySheetsResponse, interpretBackupResponse, isRestorePayloadOk } from '@/utils/sheetsResponse';
+import { clampLevel, DEFAULT_LEVEL } from '@/utils/sizeOps';
 
 const BACKUP_SETTINGS_FILE =
   FileSystem.documentDirectory + 'mangamanager-backup-settings.json';
@@ -85,8 +86,10 @@ interface AppDataContextValue {
   detachFromGroup: (seriesId: string) => DetachResult;
   deleteSeries: (seriesId: string, options: { deleteChildren: boolean }) => DeleteSeriesResult;
   isCyclic: (seriesId: string, newParentId: string) => boolean;
-  sizeMultiplier: number;
-  handleSizeChange: (value: number) => void;
+  seriesSize: number;
+  chapterSize: number;
+  handleSeriesSizeChange: (value: number) => void;
+  handleChapterSizeChange: (value: number) => void;
   createRequestCount: number;
   requestCreateSeries: () => void;
   backupEndpoint: string;
@@ -257,7 +260,10 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
 
   const { user, syncUserToGoogleSheets } = useAuth();
 
-  const [sizeMultiplier, setSizeMultiplier] = useState(5);
+  const [seriesSize, setSeriesSize] = useState(DEFAULT_LEVEL);
+  const [chapterSize, setChapterSize] = useState(DEFAULT_LEVEL);
+  const seriesSizeRef = useRef(DEFAULT_LEVEL);
+  const chapterSizeRef = useRef(DEFAULT_LEVEL);
   const [backupEndpoint, setBackupEndpoint] = useState(DEFAULT_BACKUP_ENDPOINT);
   const [lastBackupDate, setLastBackupDate] = useState<string | null>(null);
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
@@ -277,10 +283,15 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         setBackupEndpoint(backupSettings?.endpoint ?? DEFAULT_BACKUP_ENDPOINT);
         setLastBackupDate(backupSettings?.lastBackupDate ?? null);
 
-        const appSettings = await loadDataFromFile<{ sizeMultiplier?: number }>(
+        const appSettings = await loadDataFromFile<{ seriesSize?: number; chapterSize?: number }>(
           SETTINGS_FILE,
         );
-        setSizeMultiplier(appSettings?.sizeMultiplier ?? 5);
+        const loadedSeriesSize = clampLevel(appSettings?.seriesSize ?? DEFAULT_LEVEL);
+        const loadedChapterSize = clampLevel(appSettings?.chapterSize ?? DEFAULT_LEVEL);
+        seriesSizeRef.current = loadedSeriesSize;
+        chapterSizeRef.current = loadedChapterSize;
+        setSeriesSize(loadedSeriesSize);
+        setChapterSize(loadedChapterSize);
 
         const storedExportDir = await AsyncStorage.getItem(EXPORT_DIR_URI_KEY).catch(() => null);
         setHasSavedExportDir(!!storedExportDir);
@@ -297,17 +308,25 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const saveSizeSettings = async (multiplier: number) => {
+  const saveSizeSettings = async (series: number, chapter: number) => {
     await FileSystem.writeAsStringAsync(
       SETTINGS_FILE,
-      JSON.stringify({ sizeMultiplier: multiplier }),
+      JSON.stringify({ seriesSize: series, chapterSize: chapter }),
     );
   };
 
-  const handleSizeChange = (value: number) => {
-    const clamped = Math.min(10, Math.max(1, value));
-    setSizeMultiplier(clamped);
-    saveSizeSettings(clamped);
+  const handleSeriesSizeChange = (value: number) => {
+    const clamped = clampLevel(value);
+    seriesSizeRef.current = clamped;
+    setSeriesSize(clamped);
+    saveSizeSettings(clamped, chapterSizeRef.current);
+  };
+
+  const handleChapterSizeChange = (value: number) => {
+    const clamped = clampLevel(value);
+    chapterSizeRef.current = clamped;
+    setChapterSize(clamped);
+    saveSizeSettings(seriesSizeRef.current, clamped);
   };
 
   const seriesWithoutImages = (series: MangaSeries) => {
@@ -733,8 +752,10 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     record,
     clear,
     isCyclic,
-    sizeMultiplier,
-    handleSizeChange,
+    seriesSize,
+    chapterSize,
+    handleSeriesSizeChange,
+    handleChapterSizeChange,
     createRequestCount,
     requestCreateSeries,
     backupEndpoint,

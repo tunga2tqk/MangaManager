@@ -86,7 +86,8 @@ export default function HomeScreen() {
     exitDraftApply,
     exitDraftDiscard,
     exitDraftIfEmpty,
-    sizeMultiplier,
+    seriesSize,
+    chapterSize,
     createRequestCount,
   } = useAppData();
 
@@ -151,17 +152,16 @@ export default function HomeScreen() {
   const [createParentId, setCreateParentId] = useState<string | null>(null);
   const [createRelation, setCreateRelation] = useState<'child' | 'sibling' | 'root' | null>(null);
 
-  // Kích thước icon động dựa trên sizeMultiplier (1-10)
-  // sizeMultiplier = 5 là kích thước mặc định (100%)
-  const sizeScale = sizeMultiplier / 5;
+  // Kích thước icon động dựa trên seriesSize (1-10)
+  // seriesSize = 5 là kích thước mặc định (100%)
+  const sizeScale = seriesSize / 5;
   const dynamicSeriesCoverSize = Math.min(SERIES_COVER_SIZE * sizeScale, SERIES_COVER_MAX_SIZE);
-  const cardWidth = getCellWidth(getGridColumns(sizeMultiplier));
+  const cardWidth = getCellWidth(getGridColumns(seriesSize));
   const cardPadding = Math.max(6, Math.round(cardWidth * 0.1));
   const seriesCoverSize = Math.max(24, cardWidth - cardPadding * 2 - 2);
-  const infoLevel = getInfoLevel(sizeMultiplier);
-  const baseFontSize = getFontSizeForLevel(sizeMultiplier);
+  const infoLevel = getInfoLevel(seriesSize);
+  const baseFontSize = getFontSizeForLevel(seriesSize);
   const nameFontSize = baseFontSize + 5;
-  const chapterFontSize = baseFontSize;
 
   // Số con trực tiếp của mỗi bộ (để hiển thị "N bộ nhỏ" mà không gọi getChildren cho từng thẻ).
   const childCounts = useMemo(() => {
@@ -1681,7 +1681,7 @@ export default function HomeScreen() {
               total={getTrackedCount(selectedSeries)}
               chapterFilter={chapterFilter}
               filteredChapters={filteredChapters}
-              chapterFontSize={chapterFontSize}
+              chapterSize={chapterSize}
               path={detailPath}
               children={detailChildren}
               onBack={handleDetailBack}
