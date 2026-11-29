@@ -540,5 +540,28 @@ assert(
   'toggleSpecialChapterStatus: không đổi tập đặc biệt khác',
 );
 
+// ---- normalizeSeriesList: nhãn nhóm (groupTag) ----
+const gtValid = normalizeSeriesList([makeSeries({ id: 'gt-valid', groupTag: 3 })]);
+assert(gtValid[0].groupTag === 3, 'normalize: nhãn hợp lệ giữ nguyên');
+
+const gtBad = normalizeSeriesList([
+  { id: 'gt-bad', name: 'gt-bad', totalChapters: 0, chapters: [], groupTag: 9 } as unknown as MangaSeries,
+]);
+assert(!('groupTag' in gtBad[0]), 'normalize: nhãn không hợp lệ bị bỏ khóa');
+
+const gtMiss = normalizeSeriesList([makeSeries({ id: 'gt-miss' })]);
+assert(!('groupTag' in gtMiss[0]), 'normalize: nhãn thiếu không bị thêm khóa');
+
+// Kết hợp với vòng cha-con: nhãn được chuẩn hóa độc lập, vòng vẫn bị phá như cũ.
+const gtMixed = normalizeSeriesList([
+  { id: 'gt-mix-a', name: 'gt-mix-a', totalChapters: 0, chapters: [], groupTag: 5, parentId: 'gt-mix-b' } as unknown as MangaSeries,
+  { id: 'gt-mix-b', name: 'gt-mix-b', totalChapters: 0, chapters: [], groupTag: 8, parentId: 'gt-mix-a' } as unknown as MangaSeries,
+]);
+const gtMixA = gtMixed.find((s) => s.id === 'gt-mix-a');
+const gtMixB = gtMixed.find((s) => s.id === 'gt-mix-b');
+assert(gtMixA?.groupTag === 5, 'normalize kết hợp: nhãn hợp lệ giữ khi có vòng');
+assert(gtMixB !== undefined && !('groupTag' in gtMixB), 'normalize kết hợp: nhãn hỏng bị bỏ khi có vòng');
+assert(gtMixA?.parentId === null, 'normalize kết hợp: vòng vẫn bị phá như cũ');
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

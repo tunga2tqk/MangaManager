@@ -1,5 +1,7 @@
+import type { MangaSeries } from '../types';
 import { makeBackupFileName } from '../utils/exportFileName';
 import { buildExportJsonContent, buildExportJsonPayload } from '../utils/exportOps';
+import { parseImportJson } from '../utils/importOps';
 
 let passed = 0;
 let failed = 0;
@@ -68,6 +70,22 @@ assert(
   !('history' in reparsed) && !('draftMode' in reparsed) && !('draftGroups' in reparsed) && !('draftItems' in reparsed),
   'export JSON nội dung: không chứa history/nháp sau khi stringify',
 );
+
+// ---- Nhãn nhóm (groupTag) đi qua export JSON ----
+const expWithTag: MangaSeries = { id: 'exp-1', name: 'Có nhãn', totalChapters: 0, chapters: [], groupTag: 3 };
+const expWithoutTag: MangaSeries = { id: 'exp-2', name: 'Không nhãn', totalChapters: 0, chapters: [] };
+
+const expContentBoth = buildExportJsonContent([expWithTag, expWithoutTag], []);
+assert(expContentBoth.includes('"groupTag": 3'), 'export JSON: bộ có groupTag 3 => chuỗi chứa "groupTag": 3');
+
+const expContentOnly = buildExportJsonContent([expWithoutTag], []);
+assert(!expContentOnly.includes('groupTag'), 'export JSON: bộ không nhãn => JSON không có khóa groupTag');
+
+const expRound = parseImportJson(buildExportJsonContent([expWithTag, expWithoutTag], []));
+const expA = expRound.list.find((s) => s.id === 'exp-1');
+const expB = expRound.list.find((s) => s.id === 'exp-2');
+assert(expA?.groupTag === 3, 'export → parse: bộ có nhãn 3 giữ 3');
+assert(expB !== undefined && !('groupTag' in expB), 'export → parse: bộ thiếu vẫn thiếu');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

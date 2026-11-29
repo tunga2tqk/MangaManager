@@ -1,5 +1,6 @@
 import type { AttributeGroup, Chapter, MangaSeries, SpecialChapter } from '@/types';
 import { normalizeSeriesList } from '@/utils/groupOps';
+import { getGroupTag, parseGroupTag } from '@/utils/groupTagOps';
 import type { ChangeHistoryEntry } from '@/hooks/useMangaData';
 
 export interface SkippedImportItem {
@@ -94,6 +95,8 @@ function mapToMangaSeries(item: any, idx: number): MangaSeries {
       }))
     : [];
 
+  const groupTag = parseGroupTag(item.groupTag);
+
   return {
     id: baseId,
     name,
@@ -105,6 +108,8 @@ function mapToMangaSeries(item: any, idx: number): MangaSeries {
     galleryImageUris: Array.isArray(item.galleryImageUris) ? item.galleryImageUris : undefined,
     parentId: typeof item.parentId === 'string' ? item.parentId : null,
     isGroup: item.isGroup === true,
+    // Nhãn nhóm chỉ được ghi khi hợp lệ; không hợp lệ ⇒ không có khóa (coi như thiếu).
+    ...(groupTag !== undefined ? { groupTag } : {}),
   };
 }
 
@@ -216,12 +221,27 @@ export function mergeImportedSeries(
     importedSeries: MangaSeries,
     existing: MangaSeries,
     keepExistingId: boolean,
-  ): MangaSeries => ({
-    ...importedSeries,
-    id: keepExistingId ? existing.id : importedSeries.id,
-    coverImageUri: importedSeries.coverImageUri || existing.coverImageUri,
-    galleryImageUris: importedSeries.galleryImageUris || existing.galleryImageUris,
-  });
+  ): MangaSeries => {
+    const replacement: MangaSeries = {
+      ...importedSeries,
+      id: keepExistingId ? existing.id : importedSeries.id,
+      coverImageUri: importedSeries.coverImageUri || existing.coverImageUri,
+      galleryImageUris: importedSeries.galleryImageUris || existing.galleryImageUris,
+    };
+    // Quy tắc Trộn cho nhãn nhóm: file có nhãn hợp lệ → ghi đè; file thiếu → giữ nhãn hiện có.
+    const importedTag = parseGroupTag(importedSeries.groupTag);
+    if (importedTag !== undefined) {
+      replacement.groupTag = importedTag;
+    } else {
+      const existingTag = parseGroupTag(existing.groupTag);
+      if (existingTag !== undefined) {
+        replacement.groupTag = existingTag;
+      } else {
+        delete replacement.groupTag;
+      }
+    }
+    return replacement;
+  };
 
   // resolvedIds[i] = id của bộ trong danh sách hiện tại tương ứng với imported[i]:
   // bộ khớp → id bộ đang có; bộ cần thêm → id của chính nó.
@@ -344,9 +364,14 @@ export interface BuildRestoreListResult {
 }
 
 // Chuỗi so sánh nội dung, BỎ QUA trường ảnh (ảnh được xử lý riêng ở bước giữ ảnh).
+// Nhãn nhóm được chuẩn hóa: thiếu ≡ 1 (bỏ khóa khi bằng 1), còn 1 ≠ 2.
 function contentSignature(s: MangaSeries): string {
-  const { coverImageUri, galleryImageUris, ...rest } = s;
-  return JSON.stringify(rest);
+  const rest: Record<string, unknown> = { ...s };
+  delete rest.coverImageUri;
+  delete rest.galleryImageUris;
+  delete rest.groupTag;
+  const tag = getGroupTag(s);
+  return JSON.stringify(tag === 1 ? rest : { ...rest, groupTag: tag });
 }
 
 function hasGalleryImages(s: MangaSeries): boolean {

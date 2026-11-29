@@ -1,5 +1,6 @@
 import type { MangaSeries } from '@/types';
 import { normalizeSearch } from '@/utils/text';
+import { sanitizeGroupTagField } from '@/utils/groupTagOps';
 
 export type GroupErrorCode =
   | 'not-found'
@@ -252,12 +253,12 @@ export function isCyclic(seriesId: string, newParentId: string, list: MangaSerie
 export function normalizeSeriesList(list: MangaSeries[]): MangaSeries[] {
   const ids = new Set(list.map((s) => s.id));
 
-  // Pass 1: chuẩn hóa isGroup và parentId cơ bản.
+  // Pass 1: chuẩn hóa isGroup, parentId và nhãn nhóm cơ bản.
   const result = list.map((s) => {
     const isGroup = s.isGroup === true;
     const rawParent = typeof s.parentId === 'string' ? s.parentId : null;
     const parentId = rawParent && rawParent !== s.id && ids.has(rawParent) ? rawParent : null;
-    return { ...s, isGroup, parentId };
+    return sanitizeGroupTagField({ ...s, isGroup, parentId });
   });
 
   // Pass 2: phá vòng bằng DFS tô màu (trắng/xám/đen) theo thứ tự danh sách.

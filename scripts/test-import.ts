@@ -1,5 +1,6 @@
 import type { AttributeGroup, MangaSeries } from '../types';
 import { buildRestoreList, mergeImportedSeries, parseImportJson, resolveRestoredHistory } from '../utils/importOps';
+import { normalizeSeriesList } from '../utils/groupOps';
 import { diffSeriesLists } from '../utils/opLog';
 
 let passed = 0;
@@ -758,6 +759,100 @@ assert(JSON.stringify(histBackupForMutate) === histBackupBefore, 'resolveRestore
 assert(JSON.stringify(histLocalForMutate) === histLocalBefore, 'resolveRestoredHistory: không mutate localHistory');
 
 assert(resolveRestoredHistory(undefined, []).length === 0, 'resolveRestoredHistory: local rỗng + backup thiếu => []');
+
+// ---- Nhãn nhóm (groupTag): parse / trộn / ghi đè / khôi phục ----
+
+// 1. File có groupTag 3 => bộ sau parse có 3.
+const parsedTag3 = parseImportJson(JSON.stringify({ seriesList: [{ id: 'gt-p3', name: 'P3', totalChapters: 0, groupTag: 3 }] }));
+assert(parsedTag3.list[0].groupTag === 3, 'nhãn: file groupTag 3 => parse ra 3');
+
+// 2. File thiếu => KHÔNG có khóa groupTag.
+const parsedTagMiss = parseImportJson(JSON.stringify({ seriesList: [{ id: 'gt-pm', name: 'PM', totalChapters: 0 }] }));
+assert(!('groupTag' in parsedTagMiss.list[0]), 'nhãn: file thiếu => không có khóa groupTag');
+
+// 3. Giá trị không hợp lệ (0, 6, '3', null) => không có khóa.
+for (const bad of [0, 6, '3', null]) {
+  const p = parseImportJson(JSON.stringify({ seriesList: [{ id: 'gt-bad', name: 'Bad', totalChapters: 0, groupTag: bad }] }));
+  assert(!('groupTag' in p.list[0]), `nhãn: giá trị không hợp lệ (${JSON.stringify(bad)}) => không có khóa`);
+}
+
+// 4. Trộn khớp id: file 3 đè hiện có 1 => 3.
+const mergeOver = mergeImportedSeries(
+  [makeSeries({ id: 'gt-m1', name: 'M1', groupTag: 1 })],
+  parseImportJson(JSON.stringify({ seriesList: [{ id: 'gt-m1', name: 'M1', totalChapters: 0, groupTag: 3 }] })).list,
+);
+assert(mergeOver.list[0].groupTag === 3, 'nhãn trộn: file 3 đè hiện có 1');
+
+// 5. Trộn khớp id: file thiếu + hiện có 4 => giữ 4.
+const gtMergeKeep = mergeImportedSeries(
+  [makeSeries({ id: 'gt-m2', name: 'M2', groupTag: 4 })],
+  parseImportJson(JSON.stringify({ seriesList: [{ id: 'gt-m2', name: 'M2', totalChapters: 0 }] })).list,
+);
+assert(gtMergeKeep.list[0].groupTag === 4, 'nhãn trộn: file thiếu + hiện có 4 => giữ 4');
+
+// 6. Trộn khớp id: file 5 + hiện có thiếu => 5.
+const mergeAddTag = mergeImportedSeries(
+  [makeSeries({ id: 'gt-m3', name: 'M3' })],
+  parseImportJson(JSON.stringify({ seriesList: [{ id: 'gt-m3', name: 'M3', totalChapters: 0, groupTag: 5 }] })).list,
+);
+assert(mergeAddTag.list[0].groupTag === 5, 'nhãn trộn: file 5 + hiện có thiếu => 5');
+
+// 7. Bộ mới có nhãn 2 => 2.
+const mergeNewTag = mergeImportedSeries([], parseImportJson(JSON.stringify({ seriesList: [{ id: 'gt-new', name: 'Mới', totalChapters: 0, groupTag: 2 }] })).list);
+assert(mergeNewTag.list[0].groupTag === 2, 'nhãn trộn: bộ mới nhãn 2 => 2');
+
+// 8. Bộ mới thiếu => thiếu.
+const mergeNewMiss = mergeImportedSeries([], parseImportJson(JSON.stringify({ seriesList: [{ id: 'gt-newm', name: 'Mới thiếu', totalChapters: 0 }] })).list);
+assert(!('groupTag' in mergeNewMiss.list[0]), 'nhãn trộn: bộ mới thiếu => thiếu');
+
+// 9. Các trường khác của kết quả trộn không đổi so với hành vi cũ (chỉ nhãn thay đổi).
+const mergeOther = mergeImportedSeries(
+  [makeSeries({ id: 'gt-other', name: 'Other', groupTag: 1, tags: ['t'], coverImageUri: 'c' })],
+  parseImportJson(JSON.stringify({ seriesList: [{ id: 'gt-other', name: 'Other', totalChapters: 2, tags: ['t2'], groupTag: 3 }] })).list,
+);
+assert(mergeOther.list[0].groupTag === 3, 'nhãn trộn: file đổi nhãn được áp dụng');
+assert(
+  mergeOther.list[0].name === 'Other' && mergeOther.list[0].totalChapters === 2 && JSON.stringify(mergeOther.list[0].tags) === JSON.stringify(['t2']),
+  'nhãn trộn: các trường khác vẫn theo file như cũ',
+);
+assert(mergeOther.list[0].coverImageUri === 'c', 'nhãn trộn: ảnh cũ vẫn được giữ');
+
+// 10. Ghi đè: parse + normalizeSeriesList giữ nhãn hợp lệ, thiếu vẫn thiếu.
+const owParsed = parseImportJson(JSON.stringify({
+  seriesList: [
+    { id: 'gt-ow1', name: 'OW1', totalChapters: 0, groupTag: 3 },
+    { id: 'gt-ow2', name: 'OW2', totalChapters: 0 },
+  ],
+}));
+const owList = normalizeSeriesList(owParsed.list);
+assert(owList.find((s) => s.id === 'gt-ow1')?.groupTag === 3, 'nhãn ghi đè: nhãn 3 giữ nguyên');
+assert(!('groupTag' in owList.find((s) => s.id === 'gt-ow2')!), 'nhãn ghi đè: thiếu vẫn thiếu');
+
+// 11. buildRestoreList: backup có 3 => 3, thiếu => thiếu, ảnh vẫn giữ như cũ.
+const brTagCur = makeSeries({ id: 'gt-br', name: 'BR', coverImageUri: 'c', galleryImageUris: ['g'], groupTag: 1 });
+const brTagBackup = makeSeries({ id: 'gt-br', name: 'BR', groupTag: 3 });
+const brTagRes = buildRestoreList([brTagCur], [brTagBackup]);
+assert(brTagRes.list[0].groupTag === 3, 'nhãn khôi phục: backup 3 => 3');
+assert(
+  brTagRes.list[0].coverImageUri === 'c' && (brTagRes.list[0].galleryImageUris ?? []).join(',') === 'g',
+  'nhãn khôi phục: ảnh vẫn giữ như cũ',
+);
+
+const brTagMissCur = makeSeries({ id: 'gt-br2', name: 'BR2', groupTag: 2 });
+const brTagMissBackup = makeSeries({ id: 'gt-br2', name: 'BR2' });
+const brTagMissRes = buildRestoreList([brTagMissCur], [brTagMissBackup]);
+assert(!('groupTag' in brTagMissRes.list[0]), 'nhãn khôi phục: backup thiếu => thiếu');
+
+// 12. Phát hiện "đã đổi": local thiếu vs backup 1 => KHÔNG đổi; local 1 vs backup 2 => đổi.
+const chMissLocal = makeSeries({ id: 'gt-ch1', name: 'CH1' });
+const chOneBackup = makeSeries({ id: 'gt-ch1', name: 'CH1', groupTag: 1 });
+const chMiss = buildRestoreList([chMissLocal], [chOneBackup]);
+assert(chMiss.unchanged === 1 && chMiss.updated === 0, 'nhãn đã đổi: local thiếu vs backup 1 => KHÔNG đổi');
+
+const chOneLocal = makeSeries({ id: 'gt-ch2', name: 'CH2', groupTag: 1 });
+const chTwoBackup = makeSeries({ id: 'gt-ch2', name: 'CH2', groupTag: 2 });
+const chDiff = buildRestoreList([chOneLocal], [chTwoBackup]);
+assert(chDiff.updated === 1 && chDiff.unchanged === 0, 'nhãn đã đổi: local 1 vs backup 2 => đổi');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);
