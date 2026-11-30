@@ -42,3 +42,51 @@ sai khi chỉ khác nhau giữa "thiếu" và "1".
 Payload sao lưu gửi lên Google Sheets là JSON nguyên bộ truyện. Apps Script phải
 truyền **nguyên vẹn mọi trường** (đặc biệt là `groupTag`). Nếu làm rơi `groupTag`,
 nhãn chỉ trở về mặc định 1 — không làm mất dữ liệu khác.
+
+## Lát 2 — Nhãn dính (sticky) + giao diện
+
+Nhãn nhóm được xử lý **đối xứng với ảnh** (coverImageUri/galleryImageUris) như một
+trường "dính" (`historyMode: 'none'`), KHÔNG phải dữ liệu nháp.
+
+### Quy tắc nhãn dính
+
+- Đổi nhãn (form tạo/sửa hoặc nút nhanh trong trang chi tiết) ghi **NGAY** vào dữ
+  liệu thật qua kênh `record(..., { history: 'none' })` — đúng kênh mà ảnh bìa/ảnh phụ
+  đang dùng. Nhờ `historyMode === 'none'`:
+  - KHÔNG bị ép thành op nháp khi đang bật Nháp,
+  - KHÔNG bị gán nhóm nháp (I–V),
+  - KHÔNG sinh viền vàng, KHÔNG sinh mục nháp, KHÔNG ghi lịch sử,
+  - vẫn kích hoạt tự lưu như ảnh.
+- Hủy nháp / Áp dụng nháp / Xóa nháp **KHÔNG** kéo nhãn về giá trị cũ: các hàm
+  revert (`baseListOf`, `revertSeriesSet`, `revertSeries`, `revertGroup`,
+  `removeGroupAndRevert`, `revertSeriesInfo`, …) giữ `groupTag` HIỆN TẠI của bộ,
+  giống cách giữ ảnh (`withImages`/`preserveImages` trong `utils/draftOps.ts`).
+  - Bộ hiện tại có nhãn hợp lệ → kết quả giữ đúng giá trị đó.
+  - Bộ hiện tại THIẾU khóa → kết quả THIẾU khóa (dùng `delete`, không gán
+    `groupTag: undefined`).
+- Các phép so sánh "bộ/tập có khác trước khi nháp không" (`infoChanged`,
+  `changedInfoFieldLabels`, `contentSignature`) không tính nhãn ⇒ đổi nhãn một mình
+  không sinh viền vàng/mục nháp; bộ có thay đổi thật khác vẫn bị tính đúng như cũ.
+- Nhãn nháp (chia nhóm I–V) chỉ có hiệu lực ở **lần vào nháp sau**: đổi nhãn khi
+  đang bật Nháp không làm bộ vào/đổi nhóm nháp hiện tại.
+
+### Hàm mới (utils/groupTagOps.ts)
+
+| Hàm | Mô tả |
+| --- | --- |
+| `canHaveGroupTag(series)` | `true` khi bộ KHÔNG phải container (`isGroup !== true`). |
+| `setGroupTagInList(list, seriesId, tag)` | Đặt nhãn cho đúng một bộ, không đột biến, giữ tham chiếu bộ khác. Trả CHÍNH list khi tag không hợp lệ / không tìm thấy / bộ là container / no-op (thiếu→1). |
+| `sameSeriesIgnoringGroupTag(a, b)` | So sánh hai bộ bỏ qua khóa `groupTag`. |
+| `sameSeriesListIgnoringGroupTag(a, b)` | So sánh hai danh sách theo id bỏ qua khóa `groupTag`. |
+
+### Nơi dùng
+
+- `hooks/useMangaData.ts` — `setSeriesGroupTag(seriesId, tag)`: lấy danh sách hiện
+  tại từ `seriesListRef.current`, gọi `setGroupTagInList`, no-op nếu không đổi, ngược
+  lại `record('Đổi nhóm bộ truyện', next, { history: 'none' })`.
+- `contexts/AppDataContext.tsx` — phơi `setSeriesGroupTag` ra context.
+- `app/(tabs)/index.tsx` — form tạo/sửa có hàng "Nhóm" 1–5 (ẩn khi `formIsGroup`);
+  `handleSaveSeries` thêm `groupTag` cho bộ MỚI, và với bộ SỬA thì đổi nhãn qua
+  `setSeriesGroupTag` (không đưa nhãn mới vào `record(history:true)`).
+- `components/MangaDetailModal.tsx` — hàng "Nhóm" 5 nút nhỏ ở header, gọi
+  `onGroupTagChange(tag)` (ẩn khi `isGroup`).

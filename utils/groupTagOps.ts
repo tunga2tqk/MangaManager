@@ -1,7 +1,7 @@
 // Thuần — không import React / React Native / Expo. Chỉ import type từ types.
 // Các hàm về nhãn nhóm (groupTag) của một bộ truyện.
 
-import type { GroupTag } from '@/types';
+import type { GroupTag, MangaSeries } from '@/types';
 
 export const GROUP_TAGS = [1, 2, 3, 4, 5] as const;
 
@@ -63,4 +63,50 @@ export function sanitizeGroupTagField<T extends { groupTag?: unknown }>(s: T): T
   if (parseGroupTag(s.groupTag) !== undefined) return s;
   const { groupTag: _removed, ...rest } = s;
   return rest as T;
+}
+
+/** Bộ có được mang nhãn nhóm không: KHÔNG phải bộ container (isGroup !== true). */
+export function canHaveGroupTag(series: { isGroup?: unknown }): boolean {
+  return series.isGroup !== true;
+}
+
+/**
+ * Đặt nhãn cho đúng một bộ trong danh sách (không đột biến, giữ tham chiếu các bộ khác).
+ * Trả CHÍNH list (cùng tham chiếu) khi không cần/không thể đổi:
+ * - tag không hợp lệ (parseGroupTag === undefined).
+ * - không tìm thấy seriesId, hoặc bộ là container (isGroup === true).
+ * - bộ đang THIẾU nhãn mà chọn 1 (getGroupTag === tag) ⇒ no-op, không ghi gì.
+ * Ngược lại: trả danh sách MỚI chỉ đổi đúng bộ đó bằng {...bộ, groupTag: tag}; không đổi thứ tự.
+ */
+export function setGroupTagInList(list: MangaSeries[], seriesId: string, tag: unknown): MangaSeries[] {
+  const parsed = parseGroupTag(tag);
+  if (parsed === undefined) return list;
+  const idx = list.findIndex((s) => s.id === seriesId);
+  if (idx === -1) return list;
+  const series = list[idx];
+  if (series.isGroup === true) return list;
+  if (getGroupTag(series) === parsed) return list;
+  const next = list.slice();
+  next[idx] = { ...series, groupTag: parsed };
+  return next;
+}
+
+/** So sánh hai bộ, bỏ qua khóa groupTag (dùng để nhận biết "có thay đổi khác ngoài nhãn"). */
+export function sameSeriesIgnoringGroupTag(a: MangaSeries, b: MangaSeries): boolean {
+  if (a === b) return true;
+  const { groupTag: _a, ...restA } = a;
+  const { groupTag: _b, ...restB } = b;
+  return JSON.stringify(restA) === JSON.stringify(restB);
+}
+
+/** So sánh hai danh sách theo id, bỏ qua khóa groupTag (không phụ thuộc thứ tự). */
+export function sameSeriesListIgnoringGroupTag(a: MangaSeries[], b: MangaSeries[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  const byId = new Map(b.map((s) => [s.id, s] as const));
+  for (const sa of a) {
+    const sb = byId.get(sa.id);
+    if (!sb || !sameSeriesIgnoringGroupTag(sa, sb)) return false;
+  }
+  return true;
 }

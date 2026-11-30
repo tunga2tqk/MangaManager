@@ -3,13 +3,17 @@ import { buildRestoreList } from '../utils/importOps';
 import {
   DEFAULT_GROUP_TAG,
   GROUP_TAGS,
+  canHaveGroupTag,
   countByGroupTag,
   filterByGroupTags,
   getGroupTag,
   matchesGroupTags,
   normalizeGroupTag,
   parseGroupTag,
+  sameSeriesIgnoringGroupTag,
+  sameSeriesListIgnoringGroupTag,
   sanitizeGroupTagField,
+  setGroupTagInList,
 } from '../utils/groupTagOps';
 
 let passed = 0;
@@ -145,6 +149,74 @@ const csOneLocal = makeSeries({ id: 'cs-diff', name: 'CS2', groupTag: 1 });
 const csTwoBackup = makeSeries({ id: 'cs-diff', name: 'CS2', groupTag: 2 });
 const csDiff = buildRestoreList([csOneLocal], [csTwoBackup]);
 assert(csDiff.updated === 1 && csDiff.unchanged === 0, 'contentSignature: local 1 vs backup 2 => đổi');
+
+// ---- canHaveGroupTag ----
+assert(canHaveGroupTag({}) === true, 'canHaveGroupTag: không có isGroup => true');
+assert(canHaveGroupTag({ isGroup: false }) === true, 'canHaveGroupTag: isGroup false => true');
+assert(canHaveGroupTag({ isGroup: true }) === false, 'canHaveGroupTag: container => false');
+assert(canHaveGroupTag({ isGroup: undefined }) === true, 'canHaveGroupTag: isGroup undefined => true');
+
+// ---- setGroupTagInList ----
+const gList = [
+  makeSeries({ id: 'g-a', name: 'A' }),
+  makeSeries({ id: 'g-b', name: 'B', groupTag: 3 }),
+  makeSeries({ id: 'g-c', name: 'C', isGroup: true }),
+];
+
+// no-op: thiếu -> 1 (cùng tham chiếu), không ghi gì.
+const noopTag1 = setGroupTagInList(gList, 'g-a', 1);
+assert(noopTag1 === gList, 'setGroupTagInList: thiếu chọn 1 => cùng tham chiếu (no-op)');
+assert(!('groupTag' in noopTag1[0]), 'setGroupTagInList: thiếu chọn 1 không thêm khóa groupTag');
+
+// thiếu -> 3: chỉ đổi bộ đích, bộ khác giữ tham chiếu.
+const missTo3 = setGroupTagInList(gList, 'g-a', 3);
+assert(missTo3 !== gList, 'setGroupTagInList: thiếu -> 3 tạo danh sách mới');
+assert(missTo3[0].groupTag === 3, 'setGroupTagInList: thiếu -> 3 ghi đúng 3');
+assert(missTo3[1] === gList[1] && missTo3[2] === gList[2], 'setGroupTagInList: chỉ bộ đích đổi, bộ khác giữ tham chiếu');
+
+// 3 -> 1.
+const threeTo1 = setGroupTagInList(gList, 'g-b', 1);
+assert(threeTo1[1].groupTag === 1, 'setGroupTagInList: 3 -> 1 ghi đúng 1');
+assert(threeTo1[0] === gList[0] && threeTo1[2] === gList[2], 'setGroupTagInList: 3 -> 1 chỉ đổi bộ đích');
+
+// container bị bỏ qua.
+assert(setGroupTagInList(gList, 'g-c', 2) === gList, 'setGroupTagInList: container bị bỏ qua => cùng tham chiếu');
+
+// id không tồn tại.
+assert(setGroupTagInList(gList, 'khong-co', 2) === gList, 'setGroupTagInList: id không tồn tại => cùng tham chiếu');
+
+// tag không hợp lệ.
+const badTags: unknown[] = [0, 6, '3', 2.5, null, undefined];
+for (const bad of badTags) {
+  assert(setGroupTagInList(gList, 'g-a', bad) === gList, `setGroupTagInList: tag không hợp lệ (${String(bad)}) => cùng tham chiếu`);
+}
+
+// không bao giờ có groupTag: undefined.
+assert(missTo3[0].groupTag === 3 && missTo3[0].groupTag !== undefined, 'setGroupTagInList: không có groupTag undefined');
+assert(!Object.values(missTo3).some((s) => 'groupTag' in s && s.groupTag === undefined), 'setGroupTagInList: không bộ nào có khóa groupTag=undefined');
+
+// ---- sameSeriesIgnoringGroupTag ----
+assert(sameSeriesIgnoringGroupTag(makeSeries({ id: 's1', name: 'A' }), makeSeries({ id: 's1', name: 'A' })) === true, 'sameSeriesIgnoringGroupTag: giống hệt => true');
+assert(sameSeriesIgnoringGroupTag(makeSeries({ id: 's1', name: 'A' }), makeSeries({ id: 's1', name: 'A', groupTag: 3 })) === true, 'sameSeriesIgnoringGroupTag: chỉ khác nhãn => true');
+assert(sameSeriesIgnoringGroupTag(makeSeries({ id: 's1', name: 'A', groupTag: 1 }), makeSeries({ id: 's1', name: 'A', groupTag: 3 })) === true, 'sameSeriesIgnoringGroupTag: 1 vs 3 => true (bỏ qua nhãn)');
+assert(sameSeriesIgnoringGroupTag(makeSeries({ id: 's1', name: 'A' }), makeSeries({ id: 's1', name: 'B' })) === false, 'sameSeriesIgnoringGroupTag: khác tên => false');
+
+// ---- sameSeriesListIgnoringGroupTag ----
+assert(sameSeriesListIgnoringGroupTag(gList, gList) === true, 'sameSeriesListIgnoringGroupTag: cùng tham chiếu => true');
+const gList2 = [
+  makeSeries({ id: 'g-a', name: 'A', groupTag: 5 }),
+  makeSeries({ id: 'g-b', name: 'B', groupTag: 3 }),
+  makeSeries({ id: 'g-c', name: 'C', isGroup: true }),
+];
+assert(sameSeriesListIgnoringGroupTag(gList, gList2) === true, 'sameSeriesListIgnoringGroupTag: chỉ khác nhãn => true');
+const gList3 = [
+  makeSeries({ id: 'g-a', name: 'A đổi' }),
+  makeSeries({ id: 'g-b', name: 'B', groupTag: 3 }),
+  makeSeries({ id: 'g-c', name: 'C', isGroup: true }),
+];
+assert(sameSeriesListIgnoringGroupTag(gList, gList3) === false, 'sameSeriesListIgnoringGroupTag: khác tên => false');
+const gList4 = [makeSeries({ id: 'g-a', name: 'A' }), makeSeries({ id: 'g-b', name: 'B', groupTag: 3 })];
+assert(sameSeriesListIgnoringGroupTag(gList, gList4) === false, 'sameSeriesListIgnoringGroupTag: khác độ dài => false');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

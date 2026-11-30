@@ -16,10 +16,11 @@ import {
   getInfoLevel,
 } from '@/constants/layout';
 import { useAppData } from '@/contexts/AppDataContext';
-import type { AttributeGroup, Chapter, ChapterStatus, MangaSeries } from '@/types';
+import type { AttributeGroup, Chapter, ChapterStatus, GroupTag, MangaSeries } from '@/types';
 import { tagsMatch } from '@/utils/tags';
 import { toggleChapterStatus, toggleSpecialChapterStatus } from '@/utils/chapterOps';
 import { capMatches, findChapterMatches, normalizeQueryText, parseSearchQuery, REGULAR_SEARCH_CAP } from '@/utils/searchOps';
+import { DEFAULT_GROUP_TAG, GROUP_TAGS, getGroupTag, sameSeriesListIgnoringGroupTag } from '@/utils/groupTagOps';
 import {
   applyGroupDraft,
   computeCreateParentId,
@@ -76,6 +77,7 @@ export default function HomeScreen() {
     saveError,
     getSeriesList,
     record,
+    setSeriesGroupTag,
     pendingTouched,
     beginSession,
     flushNow,
@@ -143,6 +145,7 @@ export default function HomeScreen() {
   const [formGroupId, setFormGroupId] = useState<string | null>(null);
   const [formNewGroupName, setFormNewGroupName] = useState('');
   const [formIsGroup, setFormIsGroup] = useState(false);
+  const [formGroupTag, setFormGroupTag] = useState<GroupTag>(DEFAULT_GROUP_TAG);
   const [formOriginalParentId, setFormOriginalParentId] = useState<string | null>(null);
   const [formAddedChildIds, setFormAddedChildIds] = useState<string[]>([]);
   const [formRemovedChildIds, setFormRemovedChildIds] = useState<string[]>([]);
@@ -699,6 +702,7 @@ export default function HomeScreen() {
 
     const isGroup = series.isGroup === true;
     setFormIsGroup(isGroup);
+    setFormGroupTag(getGroupTag(series));
     setFormGroupId(series.parentId ?? null);
     setFormOriginalParentId(series.parentId ?? null);
     setFormNewGroupName('');
@@ -731,6 +735,7 @@ export default function HomeScreen() {
     setFormGroupId(null);
     setFormNewGroupName('');
     setFormIsGroup(false);
+    setFormGroupTag(DEFAULT_GROUP_TAG);
     setFormOriginalParentId(null);
     setFormAddedChildIds([]);
     setFormRemovedChildIds([]);
@@ -905,6 +910,7 @@ export default function HomeScreen() {
     // ---- Dựng danh sách nháp (bộ chứa thuần chỉ đổi tên, không đụng chapters/total/tags/ảnh) ----
     let workingList: MangaSeries[];
     let savedSeries: MangaSeries;
+    let tagChanged = false;
 
     if (editingSeriesId) {
       const existing = seriesList.find((s) => s.id === editingSeriesId);
@@ -912,6 +918,8 @@ export default function HomeScreen() {
         Alert.alert('Lỗi', 'Không tìm thấy bộ truyện.');
         return;
       }
+      // Nhãn nhóm là "dính": chỉ đổi qua setSeriesGroupTag (history 'none'), không đi vào record.
+      tagChanged = !isGroup && formGroupTag !== getGroupTag(existing);
       if (isGroup) {
         const duplicate = seriesList.find(
           (s) =>
@@ -961,6 +969,7 @@ export default function HomeScreen() {
         name,
         totalChapters: total,
         tags: tags,
+        ...(isGroup ? {} : { groupTag: formGroupTag }),
         ...(createParentId != null ? { parentId: createParentId } : {}),
         chapters: Array.from({ length: total }, (_, i) => {
           const number = i + 1;
@@ -1013,17 +1022,38 @@ export default function HomeScreen() {
       details = `${details} · ${groupDescriptionParts.join(' · ')}`;
     }
 
-    const saved = record(label, workingList, {
-      history: true,
-      historyAction: action,
-      detail: details,
-      historySeries: savedSeries,
-    });
-    if (!saved) {
-      // Không ghi gì nếu thật sự không có thay đổi nào (no-op).
-      resetCreateForm();
-      setShowCreateModal(false);
-      return;
+    // Nhãn nhóm là "dính": thay đổi nhãn đi qua setSeriesGroupTag (history 'none'), KHÔNG đi vào
+    // record(history:true), để khi đang Nháp không bị ép thành op nháp/gán nhóm nháp chỉ vì đổi nhãn.
+    if (editingSeriesId && tagChanged) {
+      // workingList giữ nguyên nhãn cũ (savedSeries dùng spread existing), nên so sánh bỏ qua nhãn
+      // để biết có thay đổi THẬT nào khác ngoài nhãn hay không.
+      const hasOtherChanges = !sameSeriesListIgnoringGroupTag(seriesList, workingList);
+      if (hasOtherChanges) {
+        // Ghi phần thay đổi khác (nhãn cũ) trước, rồi mới đổi nhãn (lời gọi sau thấy kết quả lời gọi trước).
+        record(label, workingList, {
+          history: true,
+          historyAction: action,
+          detail: details,
+          historySeries: savedSeries,
+        });
+        setSeriesGroupTag(editingSeriesId, formGroupTag);
+      } else {
+        // Chỉ đổi nhãn: không ghi lịch sử.
+        setSeriesGroupTag(editingSeriesId, formGroupTag);
+      }
+    } else {
+      const saved = record(label, workingList, {
+        history: true,
+        historyAction: action,
+        detail: details,
+        historySeries: savedSeries,
+      });
+      if (!saved) {
+        // Không ghi gì nếu thật sự không có thay đổi nào (no-op).
+        resetCreateForm();
+        setShowCreateModal(false);
+        return;
+      }
     }
 
     resetCreateForm();
@@ -1692,6 +1722,9 @@ export default function HomeScreen() {
                 setShowGalleryModal(true);
               }}
               onOpenGallery={() => setShowGalleryModal(true)}
+              onGroupTagChange={(tag) => {
+                if (selectedSeries) setSeriesGroupTag(selectedSeries.id, tag);
+              }}
               onFilterChange={setChapterFilter}
               onDelete={handleDeleteSeries}
               onAddSpecial={() => setShowSpecialChapterModal(true)}
@@ -1752,6 +1785,25 @@ export default function HomeScreen() {
                 value={formName}
                 onChangeText={setFormName}
               />
+
+              {!formIsGroup && (
+                <>
+                  <Text style={styles.label}>Nhóm</Text>
+                  <View style={styles.tagGrid}>
+                    {GROUP_TAGS.map((tag) => {
+                      const selected = formGroupTag === tag;
+                      return (
+                        <Pressable
+                          key={tag}
+                          style={[styles.tagChip, { minWidth: 44 }, selected && styles.tagChipActive]}
+                          onPress={() => setFormGroupTag(tag)}>
+                          <Text style={[styles.tagChipText, selected && styles.tagChipTextActive]}>{tag}</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </>
+              )}
 
               {editingSeriesId && (
                 <>

@@ -513,6 +513,63 @@ assert(
 const imgItems = listDraftItems([sWithNewImage], [imageToggleOp, imageNoneOp]);
 assert(imgItems.length === 1 && imgItems[0].kind === 'chapter', 'ảnh: ảnh không xuất hiện trong listDraftItems');
 
+// ---------- Nhãn nhóm (groupTag) đối xứng với ảnh ----------
+
+// (a) đổi nhãn một mình (history 'none') không sinh mục nháp / không viền vàng.
+const tagOnlyBefore = makeSeries({ id: 'tag-only', name: 'A', totalChapters: 1, chapters: [ch(1)] });
+const tagOnlyAfter = makeSeries({ id: 'tag-only', name: 'A', totalChapters: 1, chapters: [ch(1)], groupTag: 3 });
+const tagOnlyNoneOp = mkOp('op-tag-only', 'đổi nhãn', diffSeriesLists([tagOnlyBefore], [tagOnlyAfter]), 'none');
+assert(listDraftItems([tagOnlyAfter], [tagOnlyNoneOp]).length === 0, 'nhãn: đổi nhãn một mình (none) không sinh mục nháp');
+assert(touchedDraftItems([tagOnlyAfter], [tagOnlyNoneOp]).seriesIds.size === 0, 'nhãn: đổi nhãn một mình không bị chạm');
+
+// (b) op nháp thật (đổi tên) + đổi nhãn: vẫn bị chạm vì đổi tên thật, mục nháp không tính nhãn.
+const tagBothBase = makeSeries({ id: 'tag-both', name: 'A', totalChapters: 1, chapters: [ch(1)] });
+const tagBothRenamed = makeSeries({ id: 'tag-both', name: 'Đổi', totalChapters: 1, chapters: [ch(1)] });
+const tagBothAfter = makeSeries({ id: 'tag-both', name: 'Đổi', totalChapters: 1, chapters: [ch(1)], groupTag: 3 });
+const tagBothOps = [
+  opBetween('op-tag-both', 'sửa tên', [tagBothBase], [tagBothRenamed], 'deferred'),
+  mkOp('op-tag-both-none', 'đổi nhãn', diffSeriesLists([tagBothRenamed], [tagBothAfter]), 'none'),
+];
+const tagBothItems = listDraftItems([tagBothAfter], tagBothOps);
+assert(tagBothItems.length === 1 && tagBothItems[0].kind === 'series-info' && tagBothItems[0].seriesId === 'tag-both', 'nhãn: op thật + đổi nhãn vẫn 1 mục series-info');
+assert(touchedDraftItems([tagBothAfter], tagBothOps).seriesIds.has('tag-both'), 'nhãn: op thật + đổi nhãn vẫn bị chạm');
+
+// (c) normalizeDeferredOps: op 'none' đổi nhãn không thành deferred; op deferred thật vẫn giữ.
+const tagNorm = normalizeDeferredOps(tagBothOps);
+assert(tagNorm.filter((o) => o.historyMode === 'deferred').length === 1, 'nhãn: normalize giữ 1 op deferred thật, nhãn không thành deferred');
+assert(tagNorm.some((o) => o.historyMode === 'none'), 'nhãn: normalize giữ op none (nhãn dính)');
+
+// (d) revert giữ nhãn hiện tại (before nhãn 1, hiện tại 3 => vẫn 3).
+const tagRevBase = makeSeries({ id: 'tag-rev', name: 'A', totalChapters: 1, chapters: [ch(1)], groupTag: 1 });
+const tagRevAfter = makeSeries({ id: 'tag-rev', name: 'Đổi', totalChapters: 1, chapters: [ch(1)], groupTag: 3 });
+const tagRevOp = opBetween('op-tag-rev', 'sửa tên', [tagRevBase], [tagRevAfter], 'deferred');
+
+const revTagInfo = revertSeriesInfo([tagRevAfter], [tagRevOp], 'tag-rev');
+assert(
+  revTagInfo.list.find((s) => s.id === 'tag-rev')?.groupTag === 3 && revTagInfo.list.find((s) => s.id === 'tag-rev')?.name === 'A',
+  'nhãn: revertSeriesInfo giữ nhãn hiện tại 3',
+);
+const revTagSeries = revertSeries([tagRevAfter], [tagRevOp], 'tag-rev');
+assert(revTagSeries.list.find((s) => s.id === 'tag-rev')?.groupTag === 3, 'nhãn: revertSeries giữ nhãn hiện tại 3');
+const revTagAll = revertAll([tagRevAfter], [tagRevOp]);
+assert(
+  revTagAll.list.find((s) => s.id === 'tag-rev')?.groupTag === 3 && revTagAll.list.find((s) => s.id === 'tag-rev')?.name === 'A',
+  'nhãn: revertAll giữ nhãn hiện tại 3',
+);
+const tagGroupState: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }], seriesToGroup: { 'tag-rev': 'g1' }, activeGroupId: 'g1' };
+const revTagGroup = revertGroup([tagRevAfter], [tagRevOp], tagGroupState, 'g1');
+assert(revTagGroup.list.find((s) => s.id === 'tag-rev')?.groupTag === 3, 'nhãn: revertGroup giữ nhãn hiện tại 3');
+const revTagRemove = removeGroupAndRevert([tagRevAfter], [tagRevOp], tagGroupState, 'g1');
+assert(revTagRemove.list.find((s) => s.id === 'tag-rev')?.groupTag === 3, 'nhãn: removeGroupAndRevert giữ nhãn hiện tại 3');
+
+// (e) nhãn hiện tại thiếu khóa => kết quả vẫn thiếu khóa (không groupTag undefined).
+const tagMissBase = makeSeries({ id: 'tag-miss', name: 'A', totalChapters: 1, chapters: [ch(1)], groupTag: 1 });
+const tagMissAfter = makeSeries({ id: 'tag-miss', name: 'Đổi', totalChapters: 1, chapters: [ch(1)] });
+const tagMissOp = opBetween('op-tag-miss', 'sửa tên', [tagMissBase], [tagMissAfter], 'deferred');
+const revTagMiss = revertAll([tagMissAfter], [tagMissOp]);
+assert(!('groupTag' in revTagMiss.list[0]), 'nhãn: revertAll giữ thiếu khóa (không có khóa groupTag)');
+assert(!('groupTag' in revertSeriesInfo([tagMissAfter], [tagMissOp], 'tag-miss').list.find((s) => s.id === 'tag-miss')!), 'nhãn: revertSeriesInfo giữ thiếu khóa (không groupTag undefined)');
+
 
 // ---------- Áp dụng ----------
 

@@ -8,7 +8,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useMangaData, type ChangeHistoryEntry } from '@/hooks/useMangaData';
 import { loadDataFromFile } from '@/hooks/use-auto-save';
 import { DEFAULT_BACKUP_ENDPOINT } from '@/services/authService';
-import type { AttributeGroup, MangaSeries } from '@/types';
+import type { AttributeGroup, GroupTag, MangaSeries } from '@/types';
 import {
   type CreateGroupResult,
   type DeleteSeriesResult,
@@ -72,6 +72,7 @@ interface AppDataContextValue {
   getSeriesList: () => MangaSeries[];
   beginSession: () => void;
   record: (label: string, after: MangaSeries[], opts?: { detail?: string; history?: boolean | 'none'; historyAction?: string; historySeries?: MangaSeries }) => boolean;
+  setSeriesGroupTag: (seriesId: string, tag: GroupTag) => void;
   clear: () => void;
   resetToSeed: () => boolean;
   getGroups: () => MangaSeries[];
@@ -254,6 +255,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     getSeriesList,
     beginSession,
     record,
+    setSeriesGroupTag,
     clear,
     isCyclic,
   } = useMangaData();
@@ -750,6 +752,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     getSeriesList,
     beginSession,
     record,
+    setSeriesGroupTag,
     clear,
     isCyclic,
     seriesSize,

@@ -4,7 +4,8 @@ import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 
 import { SCREEN_WIDTH } from '@/constants/layout';
 import { PENDING_GOLD } from '@/styles/homeStyles';
-import type { Chapter, MangaSeries } from '@/types';
+import type { Chapter, GroupTag, MangaSeries } from '@/types';
+import { GROUP_TAGS, getGroupTag } from '@/utils/groupTagOps';
 import {
   getChapterGridMetrics,
   getLongestLabelLen,
@@ -35,6 +36,7 @@ interface MangaDetailModalProps {
   onChildPress?: (id: string) => void;
   onCoverPress: (uri: string | null) => void;
   onOpenGallery: () => void;
+  onGroupTagChange: (tag: GroupTag) => void;
   onFilterChange: (filter: ChapterFilter) => void;
   onDelete: (id: string) => void;
   onAddSpecial: () => void;
@@ -146,6 +148,7 @@ export default function MangaDetailModal({
   onChildPress,
   onCoverPress,
   onOpenGallery,
+  onGroupTagChange,
   onFilterChange,
   onDelete,
   onAddSpecial,
@@ -253,6 +256,23 @@ export default function MangaDetailModal({
 
           {!isGroup && (
             <Text style={styles.detailSubtitle}>{owned}/{total} tập · {(series.tags || []).join(', ')}</Text>
+          )}
+
+          {!isGroup && (
+            <View style={styles.groupTagRow}>
+              <Text style={styles.groupTagLabel}>Nhóm</Text>
+              {GROUP_TAGS.map((tag) => {
+                const selected = getGroupTag(series) === tag;
+                return (
+                  <Pressable
+                    key={tag}
+                    style={[styles.groupTagBtn, selected && styles.groupTagBtnActive]}
+                    onPress={() => onGroupTagChange(tag)}>
+                    <Text style={[styles.groupTagBtnText, selected && styles.groupTagBtnTextActive]}>{tag}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           )}
         </View>
       </View>
@@ -461,6 +481,42 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#64748b',
     marginTop: 4,
+  },
+  groupTagRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 8,
+    flexWrap: 'wrap',
+  },
+  groupTagLabel: {
+    fontSize: 12,
+    color: '#64748b',
+    fontWeight: '600',
+    marginRight: 2,
+  },
+  groupTagBtn: {
+    minWidth: 40,
+    minHeight: 40,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  groupTagBtnActive: {
+    backgroundColor: '#eef2ff',
+    borderColor: '#6366f1',
+  },
+  groupTagBtnText: {
+    fontSize: 14,
+    color: '#475569',
+    fontWeight: '700',
+  },
+  groupTagBtnTextActive: {
+    color: '#4338ca',
   },
   chapterFilterBar: {
     flexDirection: 'row',

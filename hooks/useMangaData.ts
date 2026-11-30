@@ -4,7 +4,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { INITIAL_ATTRIBUTE_GROUPS, INITIAL_SERIES } from '@/constants/seedData';
 import { HEXMAN_9X_SPECIAL_CHAPTER_NAMES } from '@/data/hexman-9x';
 import { loadDataFromFile, useAutoSave } from '@/hooks/use-auto-save';
-import type { AttributeGroup, ChapterStatus, MangaSeries } from '@/types';
+import type { AttributeGroup, ChapterStatus, GroupTag, MangaSeries } from '@/types';
 import {
   computeCreateGroup,
   computeDeleteSeries,
@@ -36,6 +36,7 @@ import {
   type PendingOp,
 } from '@/utils/opLog';
 import { HISTORY_MAX, trimHistory } from '@/utils/historyOps';
+import { setGroupTagInList } from '@/utils/groupTagOps';
 import {
   addGroup as addDraftGroupState,
   applyAll,
@@ -332,6 +333,21 @@ export function useMangaData() {
   const clear = useCallback(() => {
     commitPendingOps([]);
   }, [commitPendingOps]);
+
+  /**
+   * Đổi nhãn nhóm (groupTag) của một bộ — kênh "dính" giống ảnh:
+   * ghi NGAY vào dữ liệu thật với history 'none' (không viền vàng, không mục nháp,
+   * không ghi lịch sử, không gán nhóm nháp), vẫn kích hoạt tự lưu như ảnh.
+   */
+  const setSeriesGroupTag = useCallback(
+    (seriesId: string, tag: GroupTag): void => {
+      const cur = seriesListRef.current;
+      const next = setGroupTagInList(cur, seriesId, tag);
+      if (next === cur) return;
+      record('Đổi nhóm bộ truyện', next, { history: 'none' });
+    },
+    [record],
+  );
 
   const setDraftModeOn = useCallback(() => {
     draftModeRef.current = true;
@@ -732,6 +748,7 @@ export function useMangaData() {
     getSeriesList,
     beginSession,
     record,
+    setSeriesGroupTag,
     clear,
     addHistory,
     getGroups,

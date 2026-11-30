@@ -1,4 +1,5 @@
 import type { Chapter, ChapterStatus, MangaSeries, SpecialChapter } from '@/types';
+import { parseGroupTag } from '@/utils/groupTagOps';
 import {
   applyInverseChanges,
   changedChapterNumbers,
@@ -22,9 +23,11 @@ import {
  * Khóa tập thật: tập thường dùng `number`, tập đặc biệt dùng `id` (string). "Bản trùng"
  * của một tập chỉ là trường `count` (> 1) chứ KHÔNG phải khóa riêng.
  *
- * Trường ảnh của bộ: coverImageUri, galleryImageUris (chỉ ở MangaSeries).
- * Thông tin cấp bộ (không phải ảnh, không phải danh sách tập): name, tags, totalChapters,
- * parentId, isGroup.
+ * Trường "dính" của bộ (historyMode 'none', không bao giờ là mục nháp): coverImageUri,
+ * galleryImageUris, groupTag (chỉ ở MangaSeries). Khi revert phải GIỮ giá trị hiện tại
+ * của các trường này (giống ảnh).
+ * Thông tin cấp bộ (không phải trường dính, không phải danh sách tập): name, tags,
+ * totalChapters, parentId, isGroup.
  */
 
 export const MAX_DRAFT_GROUPS = 5;
@@ -69,17 +72,19 @@ function draftOps(ops: PendingOp[]): PendingOp[] {
   return ops.filter((op) => op.historyMode === 'deferred');
 }
 
-/** Giữ trường ảnh của source lên bản sao của s (không mutate). */
+/** Giữ trường "dính" (ảnh + nhãn nhóm) của source lên bản sao của s (không mutate). */
 function withImages(s: MangaSeries, src: MangaSeries): MangaSeries {
   const next: MangaSeries = { ...s };
   if (src.coverImageUri !== undefined) next.coverImageUri = src.coverImageUri;
   else delete next.coverImageUri;
   if (src.galleryImageUris !== undefined) next.galleryImageUris = src.galleryImageUris;
   else delete next.galleryImageUris;
+  if (parseGroupTag(src.groupTag) !== undefined) next.groupTag = src.groupTag;
+  else delete next.groupTag;
   return next;
 }
 
-/** Giữ ảnh hiện tại của source cho mọi bộ trong target. */
+/** Giữ ảnh + nhãn nhóm hiện tại của source cho mọi bộ trong target. */
 function preserveImages(target: MangaSeries[], source: MangaSeries[]): MangaSeries[] {
   const byId = new Map(source.map((s) => [s.id, s] as const));
   return target.map((s) => {
