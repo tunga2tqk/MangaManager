@@ -38,7 +38,6 @@ interface MangaDetailModalProps {
   onOpenGallery: () => void;
   onGroupTagChange: (tag: GroupTag) => void;
   onFilterChange: (filter: ChapterFilter) => void;
-  onDelete: (id: string) => void;
   onAddSpecial: () => void;
   onChapterPress: (number: number) => void;
   onSpecialPress: (id: string) => void;
@@ -150,7 +149,6 @@ export default function MangaDetailModal({
   onOpenGallery,
   onGroupTagChange,
   onFilterChange,
-  onDelete,
   onAddSpecial,
   onChapterPress,
   onSpecialPress,
@@ -204,76 +202,75 @@ export default function MangaDetailModal({
   return (
     <>
       <View style={styles.detailHeader}>
-        <Pressable style={styles.backButton} onPress={onBack}>
-          <Ionicons name="arrow-back" size={24} color="#1e293b" />
-        </Pressable>
+        {/* Hàng 1: nút quay lại | ảnh bìa | khối chữ thống kê */}
+        <View style={styles.detailHeaderTopRow}>
+          <Pressable style={styles.backButton} onPress={onBack}>
+            <Ionicons name="arrow-back" size={24} color="#1e293b" />
+          </Pressable>
 
-        <Pressable
-          style={styles.detailCoverWrap}
-          onPress={() => onCoverPress(series.coverImageUri || series.galleryImageUris?.[0] || null)}
-          onLongPress={onOpenGallery}>
-          {series.coverImageUri ? (
-            <Image source={{ uri: series.coverImageUri }} style={styles.detailCoverImage} />
-          ) : (
-            <Ionicons name="library" size={30} color="#6366f1" />
-          )}
-        </Pressable>
+          <Pressable
+            style={styles.detailCoverWrap}
+            onPress={() => onCoverPress(series.coverImageUri || series.galleryImageUris?.[0] || null)}
+            onLongPress={onOpenGallery}>
+            {series.coverImageUri ? (
+              <Image source={{ uri: series.coverImageUri }} style={styles.detailCoverImage} />
+            ) : (
+              <Ionicons name="library" size={30} color="#6366f1" />
+            )}
+          </Pressable>
 
-        <View style={styles.detailHeaderContent}>
-          <View style={styles.detailTitleRow}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, justifyContent: 'flex-end' }}>
-              {!isGroup && (
-                <View style={styles.chapterFilterBar}>
-                  {filterOptions.map(({ key, label }) => (
-                    <Pressable
-                      key={key}
+          <View style={styles.detailHeaderContent}>
+            {!isGroup && (
+              <Text style={styles.detailSubtitle} numberOfLines={2}>
+                {owned}/{total} tập · {(series.tags || []).join(', ')}
+              </Text>
+            )}
+          </View>
+        </View>
+
+        {/* Hàng 2: bộ chọn lọc chiếm toàn chiều ngang */}
+        {!isGroup && (
+          <View style={styles.detailFilterRow}>
+            <View style={styles.chapterFilterBar}>
+              {filterOptions.map(({ key, label }) => (
+                <Pressable
+                  key={key}
+                  style={[
+                    styles.chapterFilterBtn,
+                    effectiveFilter === key && styles.chapterFilterBtnActive,
+                    key === 'trial' && effectiveFilter === key && styles.chapterFilterBtnTrialActive,
+                  ]}
+                  onPress={() => onFilterChange(key)}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <Text
                       style={[
-                        styles.chapterFilterBtn,
-                        effectiveFilter === key && styles.chapterFilterBtnActive,
-                        key === 'trial' && effectiveFilter === key && styles.chapterFilterBtnTrialActive,
-                      ]}
-                      onPress={() => onFilterChange(key)}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                        <Text
-                          style={[
-                            styles.chapterFilterBtnText,
-                            effectiveFilter === key && styles.chapterFilterBtnTextActive,
-                            key === 'trial' && effectiveFilter === key && styles.chapterFilterBtnTextTrialActive,
-                          ]}>
-                          {label}
-                        </Text>
-                      </View>
-                    </Pressable>
-                  ))}
-                </View>
-              )}
-
-              <Pressable onPress={() => onDelete(series.id)} style={{ padding: 6 }}>
-                <Ionicons name="trash-outline" size={22} color="#ef4444" />
-              </Pressable>
+                        styles.chapterFilterBtnText,
+                        effectiveFilter === key && styles.chapterFilterBtnTextActive,
+                        key === 'trial' && effectiveFilter === key && styles.chapterFilterBtnTextTrialActive,
+                      ]}>
+                      {label}
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
             </View>
           </View>
+        )}
 
-          {!isGroup && (
-            <Text style={styles.detailSubtitle}>{owned}/{total} tập · {(series.tags || []).join(', ')}</Text>
-          )}
-
-          {!isGroup && (
-            <View style={styles.groupTagRow}>
-              <Text style={styles.groupTagLabel}>Nhóm</Text>
-              {GROUP_TAGS.map((tag) => {
-                const selected = getGroupTag(series) === tag;
-                return (
-                  <Pressable
-                    key={tag}
-                    style={[styles.groupTagBtn, selected && styles.groupTagBtnActive]}
-                    onPress={() => onGroupTagChange(tag)}>
-                    <Text style={[styles.groupTagBtnText, selected && styles.groupTagBtnTextActive]}>{tag}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          )}
+        {/* Hàng 3: nhãn "Nhóm" + 5 nút 1–5 trên cùng một hàng */}
+        <View style={styles.groupTagRow}>
+          <Text style={styles.groupTagLabel}>Nhóm</Text>
+          {GROUP_TAGS.map((tag) => {
+            const selected = getGroupTag(series) === tag;
+            return (
+              <Pressable
+                key={tag}
+                style={[styles.groupTagBtn, selected && styles.groupTagBtnActive]}
+                onPress={() => onGroupTagChange(tag)}>
+                <Text style={[styles.groupTagBtnText, selected && styles.groupTagBtnTextActive]}>{tag}</Text>
+              </Pressable>
+            );
+          })}
         </View>
       </View>
 
@@ -439,14 +436,16 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   detailHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
     paddingHorizontal: GRID_PADDING,
-    paddingVertical: 16,
+    paddingVertical: 12,
     backgroundColor: '#fff',
     borderBottomWidth: 1,
     borderBottomColor: '#e2e8f0',
+  },
+  detailHeaderTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
   backButton: {
     minWidth: 44,
@@ -472,22 +471,19 @@ const styles = StyleSheet.create({
   detailHeaderContent: {
     flex: 1,
   },
-  detailTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  detailFilterRow: {
+    marginTop: 10,
   },
   detailSubtitle: {
     fontSize: 13,
     color: '#64748b',
-    marginTop: 4,
+    flexShrink: 1,
   },
   groupTagRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginTop: 8,
-    flexWrap: 'wrap',
+    marginTop: 10,
   },
   groupTagLabel: {
     fontSize: 12,
@@ -496,6 +492,7 @@ const styles = StyleSheet.create({
     marginRight: 2,
   },
   groupTagBtn: {
+    flex: 1,
     minWidth: 40,
     minHeight: 40,
     paddingHorizontal: 8,
@@ -525,6 +522,7 @@ const styles = StyleSheet.create({
     padding: 2,
   },
   chapterFilterBtn: {
+    flex: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
     minHeight: 44,

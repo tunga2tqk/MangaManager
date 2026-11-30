@@ -18,7 +18,7 @@ import {
 import { useAppData } from '@/contexts/AppDataContext';
 import type { AttributeGroup, Chapter, ChapterStatus, GroupTag, MangaSeries } from '@/types';
 import { tagsMatch } from '@/utils/tags';
-import { toggleChapterStatus, toggleSpecialChapterStatus } from '@/utils/chapterOps';
+import { removeSpecialChapter, toggleChapterStatus, toggleSpecialChapterStatus } from '@/utils/chapterOps';
 import { capMatches, findChapterMatches, normalizeQueryText, parseSearchQuery, REGULAR_SEARCH_CAP } from '@/utils/searchOps';
 import { DEFAULT_GROUP_TAG, GROUP_TAGS, getGroupTag, sameSeriesListIgnoringGroupTag } from '@/utils/groupTagOps';
 import {
@@ -919,7 +919,7 @@ export default function HomeScreen() {
         return;
       }
       // Nhãn nhóm là "dính": chỉ đổi qua setSeriesGroupTag (history 'none'), không đi vào record.
-      tagChanged = !isGroup && formGroupTag !== getGroupTag(existing);
+      tagChanged = formGroupTag !== getGroupTag(existing);
       if (isGroup) {
         const duplicate = seriesList.find(
           (s) =>
@@ -969,7 +969,7 @@ export default function HomeScreen() {
         name,
         totalChapters: total,
         tags: tags,
-        ...(isGroup ? {} : { groupTag: formGroupTag }),
+        groupTag: formGroupTag,
         ...(createParentId != null ? { parentId: createParentId } : {}),
         chapters: Array.from({ length: total }, (_, i) => {
           const number = i + 1;
@@ -1339,17 +1339,41 @@ export default function HomeScreen() {
   const handleDeleteSpecialChapter = (specialChapterId: string) => {
     if (!selectedId) return;
     const cur: MangaSeries[] = getSeriesList();
-    const nextList: MangaSeries[] = cur.map((series) =>
-      series.id === selectedId
-        ? { ...series, specialChapters: (series.specialChapters || []).filter((chapter) => chapter.id !== specialChapterId) }
-        : series,
-    );
+    const target = cur.find((s) => s.id === selectedId);
+    if (!target) return;
+    const removed = removeSpecialChapter(target, specialChapterId);
+    if (removed === target) return; // không tìm thấy tập đặc biệt => no-op
+    const nextList: MangaSeries[] = cur.map((series) => (series.id === selectedId ? removed : series));
     record('Xóa tập đặc biệt', nextList, {
       history: true,
       historyAction: 'Deleted special chapter',
       detail: 'Xóa tập đặc biệt',
       historySeries: selectedSeries ?? undefined,
     });
+  };
+
+  // Nút "Xóa tập này" trong hộp số lượng tập đặc biệt: xác nhận rồi xóa qua đúng kênh record.
+  const handleRequestDeleteSpecialChapter = () => {
+    if (!selectedId || !selectedSeries || quantityTargetType !== 'special' || quantitySpecialId === null) return;
+    const sp = (selectedSeries.specialChapters || []).find((c) => c.id === quantitySpecialId);
+    const spName = sp?.name || 'tập đặc biệt';
+    Alert.alert(
+      'Xác nhận xóa',
+      `Xóa tập đặc biệt "${spName}" khỏi bộ "${selectedSeries.name}"?`,
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Xóa',
+          style: 'destructive',
+          onPress: () => {
+            handleDeleteSpecialChapter(quantitySpecialId);
+            setShowQuantityModal(false);
+            setQuantityChapterNumber(null);
+            setQuantitySpecialId(null);
+          },
+        },
+      ],
+    );
   };
 
   const openSeriesOrGroup = (id: string) => {
@@ -1726,7 +1750,6 @@ export default function HomeScreen() {
                 if (selectedSeries) setSeriesGroupTag(selectedSeries.id, tag);
               }}
               onFilterChange={setChapterFilter}
-              onDelete={handleDeleteSeries}
               onAddSpecial={() => setShowSpecialChapterModal(true)}
               onChapterPress={handleOpenQuantityModalForChapter}
               onSpecialPress={handleOpenQuantityModalForSpecial}
@@ -1786,24 +1809,20 @@ export default function HomeScreen() {
                 onChangeText={setFormName}
               />
 
-              {!formIsGroup && (
-                <>
-                  <Text style={styles.label}>Nhóm</Text>
-                  <View style={styles.tagGrid}>
-                    {GROUP_TAGS.map((tag) => {
-                      const selected = formGroupTag === tag;
-                      return (
-                        <Pressable
-                          key={tag}
-                          style={[styles.tagChip, { minWidth: 44 }, selected && styles.tagChipActive]}
-                          onPress={() => setFormGroupTag(tag)}>
-                          <Text style={[styles.tagChipText, selected && styles.tagChipTextActive]}>{tag}</Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </>
-              )}
+              <Text style={styles.label}>Nhóm</Text>
+              <View style={styles.tagGrid}>
+                {GROUP_TAGS.map((tag) => {
+                  const selected = formGroupTag === tag;
+                  return (
+                    <Pressable
+                      key={tag}
+                      style={[styles.tagChip, { minWidth: 44 }, selected && styles.tagChipActive]}
+                      onPress={() => setFormGroupTag(tag)}>
+                      <Text style={[styles.tagChipText, selected && styles.tagChipTextActive]}>{tag}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
 
               {editingSeriesId && (
                 <>
@@ -2005,6 +2024,18 @@ export default function HomeScreen() {
                 <Ionicons name="save-outline" size={22} color="#fff" />
                 <Text style={styles.saveButtonText}>{formIsGroup ? 'Lưu bộ lớn' : 'Lưu bộ truyện'}</Text>
               </Pressable>
+
+              {editingSeriesId && (
+                <>
+                  <View style={styles.deleteDivider} />
+                  <Pressable
+                    style={styles.deleteSeriesButton}
+                    onPress={() => handleDeleteSeries(editingSeriesId)}>
+                    <Ionicons name="trash-outline" size={22} color="#dc2626" />
+                    <Text style={styles.deleteSeriesButtonText}>Xóa bộ truyện</Text>
+                  </Pressable>
+                </>
+              )}
             </ScrollView>
           </SafeAreaView>
         </View>
@@ -2270,6 +2301,13 @@ export default function HomeScreen() {
                     <Ionicons name="add" size={24} color={quantityValue >= 99 ? '#cbd5e1' : '#4338ca'} />
                   </Pressable>
                 </View>
+
+                {/* Nút xóa tập này (chỉ cho tập đặc biệt) */}
+                {quantityTargetType === 'special' && (
+                  <Pressable style={styles.quantityDeleteBtn} onPress={handleRequestDeleteSpecialChapter}>
+                    <Text style={styles.quantityDeleteBtnText}>Xóa tập này</Text>
+                  </Pressable>
+                )}
 
                 {/* Dòng 3: Hủy và Xác nhận */}
                 <View style={styles.quantityActionRow}>

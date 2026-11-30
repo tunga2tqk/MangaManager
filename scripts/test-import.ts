@@ -854,5 +854,29 @@ const chTwoBackup = makeSeries({ id: 'gt-ch2', name: 'CH2', groupTag: 2 });
 const chDiff = buildRestoreList([chOneLocal], [chTwoBackup]);
 assert(chDiff.updated === 1 && chDiff.unchanged === 0, 'nhãn đã đổi: local 1 vs backup 2 => đổi');
 
+// 13. Bộ lớn (container) mang nhãn: round-trip Trộn/Ghi đè giữ nhãn 3, thiếu vẫn thiếu.
+const bigGroupTagged = makeSeries({ id: 'gt-bg', name: 'Bộ lớn có nhãn', isGroup: true, groupTag: 3 });
+const bgMerged = mergeImportedSeries([], parseImportJson(buildExportJson([bigGroupTagged])).list);
+assert(bgMerged.list[0].isGroup === true, 'nhãn bộ lớn: trộn giữ isGroup true');
+assert(bgMerged.list[0].groupTag === 3, 'nhãn bộ lớn: trộn giữ nhãn 3');
+
+const bgOverwrite = buildRestoreList([], parseImportJson(buildExportJson([bigGroupTagged])).list);
+assert(bgOverwrite.list[0].groupTag === 3 && bgOverwrite.list[0].isGroup === true, 'nhãn bộ lớn: ghi đè giữ nhãn 3');
+
+const bigGroupMiss = makeSeries({ id: 'gt-bgm', name: 'Bộ lớn thiếu', isGroup: true });
+const bgMissMerged = mergeImportedSeries([], parseImportJson(buildExportJson([bigGroupMiss])).list);
+assert(!('groupTag' in bgMissMerged.list[0]), 'nhãn bộ lớn: bộ lớn thiếu nhãn giữ thiếu');
+
+// 14. Quy tắc Trộn (file thiếu nhãn => giữ nhãn hiện có) áp cho bộ lớn.
+const bgKeep = mergeImportedSeries(
+  [makeSeries({ id: 'gt-bgk', name: 'Bộ lớn giữ nhãn', isGroup: true, groupTag: 4 })],
+  parseImportJson(JSON.stringify({ seriesList: [{ id: 'gt-bgk', name: 'Bộ lớn giữ nhãn', totalChapters: 0, isGroup: true }] })).list,
+);
+assert(bgKeep.list[0].groupTag === 4 && bgKeep.list[0].isGroup === true, 'nhãn bộ lớn: file thiếu + hiện có 4 => giữ 4');
+
+// 15. normalizeSeriesList giữ nhãn bộ lớn.
+const bgNorm = normalizeSeriesList([makeSeries({ id: 'gt-bgn', name: 'Bộ lớn chuẩn hóa', isGroup: true, groupTag: 3 })]);
+assert(bgNorm[0].groupTag === 3 && bgNorm[0].isGroup === true, 'nhãn bộ lớn: normalizeSeriesList giữ nhãn 3');
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

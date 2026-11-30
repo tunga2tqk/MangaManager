@@ -3,7 +3,6 @@ import { buildRestoreList } from '../utils/importOps';
 import {
   DEFAULT_GROUP_TAG,
   GROUP_TAGS,
-  canHaveGroupTag,
   countByGroupTag,
   filterByGroupTags,
   getGroupTag,
@@ -150,12 +149,6 @@ const csTwoBackup = makeSeries({ id: 'cs-diff', name: 'CS2', groupTag: 2 });
 const csDiff = buildRestoreList([csOneLocal], [csTwoBackup]);
 assert(csDiff.updated === 1 && csDiff.unchanged === 0, 'contentSignature: local 1 vs backup 2 => đổi');
 
-// ---- canHaveGroupTag ----
-assert(canHaveGroupTag({}) === true, 'canHaveGroupTag: không có isGroup => true');
-assert(canHaveGroupTag({ isGroup: false }) === true, 'canHaveGroupTag: isGroup false => true');
-assert(canHaveGroupTag({ isGroup: true }) === false, 'canHaveGroupTag: container => false');
-assert(canHaveGroupTag({ isGroup: undefined }) === true, 'canHaveGroupTag: isGroup undefined => true');
-
 // ---- setGroupTagInList ----
 const gList = [
   makeSeries({ id: 'g-a', name: 'A' }),
@@ -179,8 +172,18 @@ const threeTo1 = setGroupTagInList(gList, 'g-b', 1);
 assert(threeTo1[1].groupTag === 1, 'setGroupTagInList: 3 -> 1 ghi đúng 1');
 assert(threeTo1[0] === gList[0] && threeTo1[2] === gList[2], 'setGroupTagInList: 3 -> 1 chỉ đổi bộ đích');
 
-// container bị bỏ qua.
-assert(setGroupTagInList(gList, 'g-c', 2) === gList, 'setGroupTagInList: container bị bỏ qua => cùng tham chiếu');
+// Bộ lớn (container) cũng được ghi nhãn, không còn bị bỏ qua.
+const groupMissTo2 = setGroupTagInList(gList, 'g-c', 2);
+assert(groupMissTo2 !== gList, 'setGroupTagInList: bộ lớn thiếu -> 2 tạo danh sách mới');
+assert(groupMissTo2[2].groupTag === 2, 'setGroupTagInList: bộ lớn ghi đúng nhãn 2');
+assert(groupMissTo2[0] === gList[0] && groupMissTo2[1] === gList[1], 'setGroupTagInList: bộ lớn đổi, bộ khác giữ tham chiếu');
+assert(setGroupTagInList(gList, 'g-c', 1) === gList, 'setGroupTagInList: bộ lớn thiếu chọn 1 => no-op (thiếu ≡ 1)');
+
+// Bộ lớn đã có nhãn: đặt lại cùng nhãn => no-op; đặt khác => ghi đúng, bộ khác giữ tham chiếu.
+const gListTagged = [gList[0], gList[1], makeSeries({ id: 'g-c', name: 'C', isGroup: true, groupTag: 3 })];
+assert(setGroupTagInList(gListTagged, 'g-c', 3) === gListTagged, 'setGroupTagInList: bộ lớn đã nhãn 3 chọn 3 => no-op');
+const group3To5 = setGroupTagInList(gListTagged, 'g-c', 5);
+assert(group3To5[2].groupTag === 5 && group3To5[0] === gListTagged[0] && group3To5[1] === gListTagged[1], 'setGroupTagInList: bộ lớn 3 -> 5 ghi đúng, bộ khác giữ tham chiếu');
 
 // id không tồn tại.
 assert(setGroupTagInList(gList, 'khong-co', 2) === gList, 'setGroupTagInList: id không tồn tại => cùng tham chiếu');

@@ -28,6 +28,23 @@ export function toggleSpecialChapterStatus(
  * Trả về bộ mới nếu đổi được; trả null nếu không tìm thấy tập (no-op).
  * Không làm đổi các tập khác (thường lẫn đặc biệt).
  */
+/**
+ * Xóa đúng một tập đặc biệt khỏi bộ (khóa theo SpecialChapter.id), không đột biến.
+ * Trả bản sao mới của bộ nếu xóa được (các bộ khác / tập đặc biệt khác giữ tham chiếu);
+ * trả CHÍNH series nếu không tìm thấy id (no-op). Không làm rơi groupTag/ảnh và mọi trường khác.
+ */
+export function removeSpecialChapter(
+  series: MangaSeries,
+  specialChapterId: string,
+): MangaSeries {
+  const list = series.specialChapters || [];
+  if (!list.some((ch) => ch.id === specialChapterId)) return series;
+  return {
+    ...series,
+    specialChapters: list.filter((ch) => ch.id !== specialChapterId),
+  };
+}
+
 export function toggleChapterStatus(
   series: MangaSeries,
   chapterNumber: number,

@@ -7,7 +7,7 @@ import {
   type SeriesChange,
 } from '../utils/opLog';
 import { computeDeleteSeries } from '../utils/groupOps';
-import { toggleChapterStatus, toggleSpecialChapterStatus } from '../utils/chapterOps';
+import { removeSpecialChapter, toggleChapterStatus, toggleSpecialChapterStatus } from '../utils/chapterOps';
 import {
   applyAll,
   applyGroup,
@@ -570,6 +570,54 @@ const revTagMiss = revertAll([tagMissAfter], [tagMissOp]);
 assert(!('groupTag' in revTagMiss.list[0]), 'nhãn: revertAll giữ thiếu khóa (không có khóa groupTag)');
 assert(!('groupTag' in revertSeriesInfo([tagMissAfter], [tagMissOp], 'tag-miss').list.find((s) => s.id === 'tag-miss')!), 'nhãn: revertSeriesInfo giữ thiếu khóa (không groupTag undefined)');
 
+
+// ---------- Xóa tập đặc biệt (hàm thuần + nháp) ----------
+
+// (c) removeSpecialChapter: xóa đúng một tập, tập khác giữ tham chiếu, id không tồn tại, giữ groupTag + ảnh.
+const rmBase = makeSeries({
+  id: 'rm-s',
+  name: 'RM',
+  totalChapters: 0,
+  chapters: [],
+  specialChapters: [spc('rm-sp1', 'SP1', 'owned'), spc('rm-sp2', 'SP2')],
+  groupTag: 3,
+  coverImageUri: 'cover://rm',
+});
+const rmRes = removeSpecialChapter(rmBase, 'rm-sp1');
+assert(rmRes !== rmBase, 'removeSpecialChapter: xóa tạo bản sao mới');
+assert(rmRes.specialChapters?.length === 1 && rmRes.specialChapters[0].id === 'rm-sp2', 'removeSpecialChapter: chỉ còn tập sp2');
+assert(rmRes.specialChapters?.[0] === rmBase.specialChapters?.[1], 'removeSpecialChapter: tập khác giữ tham chiếu');
+assert(rmRes.groupTag === 3 && rmRes.coverImageUri === 'cover://rm', 'removeSpecialChapter: giữ groupTag và ảnh');
+assert(removeSpecialChapter(rmBase, 'khong-co') === rmBase, 'removeSpecialChapter: id không tồn tại => cùng tham chiếu');
+
+const rmNoTag = makeSeries({ id: 'rm-s2', specialChapters: [spc('x', 'X')] });
+assert(!('groupTag' in removeSpecialChapter(rmNoTag, 'x')), 'removeSpecialChapter: bộ không có groupTag vẫn không có khóa');
+
+// (d) Xóa tập đặc biệt trong nháp rồi revert => tập trở lại đúng count và vị trí; applyAll chốt đúng 1 op.
+const delSpBase = makeSeries({
+  id: 'del-sp',
+  totalChapters: 1,
+  chapters: [ch(1)],
+  specialChapters: [{ id: 'dsp-1', name: 'ĐB1', status: 'owned' as const, count: 2 }, spc('dsp-2', 'ĐB2')],
+});
+const delSpAfter = makeSeries({
+  id: 'del-sp',
+  totalChapters: 1,
+  chapters: [ch(1)],
+  specialChapters: [spc('dsp-2', 'ĐB2')],
+});
+const delSpOp = opBetween('op-del-sp', 'xóa tập đặc biệt', [delSpBase], [delSpAfter]);
+const revDelSp = revertSpecialChapter([delSpAfter], [delSpOp], 'del-sp', 'dsp-1');
+const revDelSpSeries = revDelSp.list.find((s) => s.id === 'del-sp')!;
+assert(
+  revDelSpSeries.specialChapters?.length === 2 &&
+    revDelSpSeries.specialChapters[0].id === 'dsp-1' &&
+    revDelSpSeries.specialChapters[0].count === 2 &&
+    revDelSpSeries.specialChapters[1].id === 'dsp-2',
+  'xóa sp nháp: revert khôi phục tập đúng count và vị trí',
+);
+const delSpApply = applyAll([delSpAfter], [delSpOp], EMPTY_DRAFT_GROUPS);
+assert(delSpApply.applied.length === 1, 'xóa sp nháp: applyAll chốt đúng 1 op');
 
 // ---------- Áp dụng ----------
 

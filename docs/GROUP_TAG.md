@@ -74,8 +74,7 @@ trường "dính" (`historyMode: 'none'`), KHÔNG phải dữ liệu nháp.
 
 | Hàm | Mô tả |
 | --- | --- |
-| `canHaveGroupTag(series)` | `true` khi bộ KHÔNG phải container (`isGroup !== true`). |
-| `setGroupTagInList(list, seriesId, tag)` | Đặt nhãn cho đúng một bộ, không đột biến, giữ tham chiếu bộ khác. Trả CHÍNH list khi tag không hợp lệ / không tìm thấy / bộ là container / no-op (thiếu→1). |
+| `setGroupTagInList(list, seriesId, tag)` | Đặt nhãn cho đúng một bộ (kể cả bộ lớn), không đột biến, giữ tham chiếu bộ khác. Trả CHÍNH list khi tag không hợp lệ / không tìm thấy / no-op (thiếu→1). |
 | `sameSeriesIgnoringGroupTag(a, b)` | So sánh hai bộ bỏ qua khóa `groupTag`. |
 | `sameSeriesListIgnoringGroupTag(a, b)` | So sánh hai danh sách theo id bỏ qua khóa `groupTag`. |
 
@@ -85,8 +84,23 @@ trường "dính" (`historyMode: 'none'`), KHÔNG phải dữ liệu nháp.
   tại từ `seriesListRef.current`, gọi `setGroupTagInList`, no-op nếu không đổi, ngược
   lại `record('Đổi nhóm bộ truyện', next, { history: 'none' })`.
 - `contexts/AppDataContext.tsx` — phơi `setSeriesGroupTag` ra context.
-- `app/(tabs)/index.tsx` — form tạo/sửa có hàng "Nhóm" 1–5 (ẩn khi `formIsGroup`);
-  `handleSaveSeries` thêm `groupTag` cho bộ MỚI, và với bộ SỬA thì đổi nhãn qua
+- `app/(tabs)/index.tsx` — form tạo/sửa có hàng "Nhóm" 1–5 cho MỌI bộ (kể cả bộ lớn);
+  `handleSaveSeries` thêm `groupTag` cho bộ MỚI (kể cả bộ lớn), và với bộ SỬA thì đổi nhãn qua
   `setSeriesGroupTag` (không đưa nhãn mới vào `record(history:true)`).
-- `components/MangaDetailModal.tsx` — hàng "Nhóm" 5 nút nhỏ ở header, gọi
-  `onGroupTagChange(tag)` (ẩn khi `isGroup`).
+- `components/MangaDetailModal.tsx` — hàng "Nhóm" 5 nút ở header (một hàng, chia đều), gọi
+  `onGroupTagChange(tag)`.
+
+## Lát 2b — Đảo quyết định: bộ lớn CŨNG có nhãn
+
+- Quyết định cũ "bộ lớn (container) không có nhãn" bị **ĐẢO**: MỌI bộ, kể cả bộ lớn
+  (`isGroup === true`), đều hiện và ghi nhãn Nhóm 1–5 trong form tạo/sửa và trang chi tiết.
+- `setGroupTagInList` không còn bỏ qua bộ lớn; hàm `canHaveGroupTag` đã bị **XÓA** (không còn nơi dùng).
+- Đường dữ liệu (Export JSON / Import Trộn / Import Ghi đè / Khôi phục Sheets /
+  `normalizeSeriesList`) **KHÔNG phân biệt bộ lớn**: nhãn của bộ lớn đi qua y hệt bộ thường
+  (xem bảng "Các đường dữ liệu nhãn đi qua" ở trên).
+- Bộ lớn tạo **không qua form** (`computeCreateGroup`) vẫn KHÔNG ghi nhãn (thiếu ≡ 1);
+  bộ lớn tạo/sửa qua form ghi `groupTag` như bộ thường.
+
+### Chưa làm (Lát 3)
+
+- Đồng bộ nhãn ↔ nhóm nháp (I–V): đổi nhãn vẫn chưa kéo theo nhóm nháp, và ngược lại.

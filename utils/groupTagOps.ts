@@ -65,16 +65,12 @@ export function sanitizeGroupTagField<T extends { groupTag?: unknown }>(s: T): T
   return rest as T;
 }
 
-/** Bộ có được mang nhãn nhóm không: KHÔNG phải bộ container (isGroup !== true). */
-export function canHaveGroupTag(series: { isGroup?: unknown }): boolean {
-  return series.isGroup !== true;
-}
-
 /**
  * Đặt nhãn cho đúng một bộ trong danh sách (không đột biến, giữ tham chiếu các bộ khác).
- * Trả CHÍNH list (cùng tham chiếu) khi không cần/không thể đổi:
+ * Áp dụng cho MỌI bộ, kể cả bộ lớn (container). Trả CHÍNH list (cùng tham chiếu) khi
+ * không cần/không thể đổi:
  * - tag không hợp lệ (parseGroupTag === undefined).
- * - không tìm thấy seriesId, hoặc bộ là container (isGroup === true).
+ * - không tìm thấy seriesId.
  * - bộ đang THIẾU nhãn mà chọn 1 (getGroupTag === tag) ⇒ no-op, không ghi gì.
  * Ngược lại: trả danh sách MỚI chỉ đổi đúng bộ đó bằng {...bộ, groupTag: tag}; không đổi thứ tự.
  */
@@ -84,7 +80,6 @@ export function setGroupTagInList(list: MangaSeries[], seriesId: string, tag: un
   const idx = list.findIndex((s) => s.id === seriesId);
   if (idx === -1) return list;
   const series = list[idx];
-  if (series.isGroup === true) return list;
   if (getGroupTag(series) === parsed) return list;
   const next = list.slice();
   next[idx] = { ...series, groupTag: parsed };
