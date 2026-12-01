@@ -1,0 +1,112 @@
+# DESIGN_NOTES — Ghi chú thiết kế & quy ước
+
+Tài liệu ngắn cho người duy trì và AI. Mọi khẳng định về mã đều đối chiếu code thật và
+dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh dấu "(CẦN XÁC MINH)".
+
+## 1. Mục đích & cách kiểm
+
+- File này tóm tắt mô hình dữ liệu, quy ước nháp/nhãn/cỡ hiển thị và các quyết định đã
+  chốt/đã đổi để đối chiếu nhanh khi sửa mã.
+- Kiểm toàn bộ: `npm run verify` — chạy `tsx scripts/verify.ts` (gõ type + chạy mọi
+  `scripts/test-*.ts` + `git grep -n TEMP-` + `git status --short`).
+- Quy ước test: chỉ file khớp mẫu `scripts/test-*.ts` mới là script test được verify tự
+  chạy. `scripts/verify.ts` và `scripts/make-history-fixture.ts` không khớp mẫu nên không chạy.
+
+## 2. Mô hình dữ liệu (types/index.ts)
+
+- `MangaSeries` (types/index.ts:26-38): `id`, `name`, `totalChapters`, `tags?`,
+  `chapters: Chapter[]`, `specialChapters?`, `coverImageUri?`, `galleryImageUris?`,
+  `parentId?` (id bộ lớn chứa bộ này; null/undefined = bộ độc lập), `isGroup?`
+  (true = bộ lớn), `groupTag?` (Nhóm 1–5).
+- `Chapter` (types/index.ts:9-14): `number: number` (khóa tập thường; theo quy ước luôn
+  là số nguyên dương), `status`, `tags?`, `count?` (số bản đã có, nếu > 1 là bản trùng).
+- `SpecialChapter` (types/index.ts:16-22): `id: string` (khóa), `name`, `status`,
+  `tags?`, `count?` (bản trùng).
+- `GroupTag = 1 | 2 | 3 | 4 | 5` (types/index.ts:24).
+
+## 3. Nháp (mô hình A)
+
+- Chỉ có nháp khi bấm nút Nháp: `setDraftModeOn` bật `draftMode` + reset nhóm nháp
+  (hooks/useMangaData.ts:352-358).
+- Khi bật, mọi thao tác trừ ảnh và nhãn Nhóm 1–5 đều thành nháp: `record` ép `deferred`
+  khi `draftModeRef.current && historyMode !== 'none'` (hooks/useMangaData.ts:279-282).
+  Ảnh và nhãn đi kênh `history:'none'` (nhãn qua `setSeriesGroupTag`, useMangaData.ts:342-348).
+- Tắt khi rỗng → tắt luôn: `exitDraftIfEmpty` (useMangaData.ts:387-399). Tắt khi còn nháp
+  → Áp dụng (`exitDraftApply`, :360-374) / Xóa nháp (`exitDraftDiscard`, :376+) / Hủy
+  (đóng panel, không gọi hàm).
+- Bất biến: `draftMode` tắt ⇒ không còn op `deferred` và không còn nhóm nháp
+  (useMangaData.ts:390-396; nhóm reset về `EMPTY_DRAFT_GROUPS`).
+- Export JSON KHÔNG chứa nháp (utils/exportOps.ts:7-24, chỉ `seriesList` + `attributeGroups`).
+  Sao lưu Sheets KHÔNG chứa nháp: payload gửi gồm `seriesList/history/attributeGroups/user`,
+  không có `draft` (contexts/AppDataContext.tsx:505-521).
+- `utils/draftOps.ts` (hàm thuần; test ở scripts/test-draft.ts): `MAX_DRAFT_GROUPS = 5`
+  (:33); `DraftGroupsState` = `{ mode:'none'|'groups', groups, seriesToGroup, activeGroupId }`
+  (:41-46), `seriesToGroup` là nguồn chân lý duy nhất (comment :44). `revertSeries` hoàn
+  nguyên cả cụm cha-con (`seriesComponent`, :519-547, :682-690); revert từng phần dựng op
+  gộp `"draft-remaining-<seriesId>"` (:782). `totalChapters` là thông tin cấp bộ
+  (`infoChanged` không tính nhãn/ảnh, :96-105). Mọi hàm revert GIỮ ảnh + `groupTag` hiện
+  tại (`withImages`/`preserveImages`, :76-94). Khóa tập: `Chapter.number` và
+  `SpecialChapter.id` (revertChapterList/revertSpecialList, :114-147). Viền vàng suy từ
+  `touchedDraftItems` (:197). `normalizeDeferredOps` loại op net-zero (:163).
+- `record()` (hooks/useMangaData.ts:265-331): `history:'none'` (ảnh, nhãn) không bị ép
+  deferred và không gán nhóm nháp; đang nháp mà `history !== 'none'` thì ép `deferred`
+  (:280-282) và (mode `groups`) gán nhóm qua `assignSeriesToGroup` (:304-322). `record`
+  đọc `seriesListRef.current` (:284), `commitSeriesList` gán ref đồng bộ (:215-222) nên
+  hai lời gọi liên tiếp cộng dồn đúng.
+- Chia nhóm nháp: mặc định không chia (`mode:'none'`); tối đa 5 nhóm I–V; nhóm gắn theo
+  bộ; cha-con luôn cùng nhóm (`seriesComponent` + `assignSeriesToGroup`, :519-557).
+  "Áp dụng tất cả" nhiều nhóm = một mục lịch sử gộp (`exitDraftApply`, useMangaData.ts:360-366);
+  "Áp dụng nhóm này" nháp vẫn bật, mục lịch sử có tên nhóm (`applyDraftGroup`, :524-544).
+
+## 4. Cỡ hiển thị
+
+- `seriesSize`/`chapterSize` (mức 1–10, mặc định 5) lưu trong
+  `mangamanager-settings.json` (contexts/AppDataContext.tsx:29), KHÔNG nằm trong
+  export/import/Sheets (exportOps.ts:18-24, AppDataContext.tsx:505-521, importOps chỉ đọc
+  seriesList).
+- `utils/sizeOps.ts`: `getSeriesColumns` (:24), `getChapterGridMetrics` (:105) dùng chung
+  ở `components/MangaDetailModal.tsx:193` và `components/FilterModal.tsx:125`.
+- Bộ lọc mở mượt: dựng lũy tiến theo ngân sách ô (`utils/progressiveOps.ts`:
+  `countBoxesForBudget`/`initialBoxCount`/`nextBoxCount`); `FilterModal` bọc
+  `memo(FilterModal)` với props ổn định (components/FilterModal.tsx:727).
+
+## 5. Nhóm 1–5 (groupTag)
+
+- Chi tiết đầy đủ: xem docs/GROUP_TAG.md.
+- Quy ước: hợp lệ = số nguyên 1..5; thiếu ⇒ đọc là 1 nhưng GIỮ nguyên là thiếu trong dữ
+  liệu (docs/GROUP_TAG.md:8-14; types/index.ts:24).
+- Đổi nhãn ghi NGAY qua `record(..., {history:'none'})` — không viền vàng/mục nháp/lịch sử
+  (hooks/useMangaData.ts:342-348; docs/GROUP_TAG.md:53-59).
+- Import Trộn: file có nhãn hợp lệ ghi đè, file thiếu giữ nhãn hiện có (GROUP_TAG.md:25).
+- Bộ lớn CŨNG có nhãn (GROUP_TAG.md:93-102).
+
+## 6. Quyết định đã chốt
+
+- Back chỉ quay lại, không đổi dữ liệu.
+- Không ghi lịch sử vào JSON xuất (exportOps.ts:7-16).
+- Ảnh luôn ghi ngay (`history:'none'`).
+- Đổi nhãn không ghi lịch sử (`history:'none'`).
+- CSV không mang nhãn (GROUP_TAG.md:28).
+- Ô chọn nhãn có ở cả form tạo/sửa lẫn trang chi tiết (GROUP_TAG.md:87-91).
+
+## 7. Quyết định ĐÃ ĐỔI (ghi ngày)
+
+- (a) 2026-12-01: bộ lớn (container) CŨNG có nhãn Nhóm (trước đó là không) — ĐÃ cài ở
+  Lát 2b (docs/GROUP_TAG.md:93-102).
+- (b) 2026-11-30: khi đang Nháp, đổi nhãn một bộ trong nháp sẽ dời cụm sang nhóm nháp
+  tương ứng; nháp không tự chia; nút chia = chia theo nhãn hiện có; đổi nhóm nháp thì đổi
+  luôn nhãn thật; nhóm nháp n ≙ nhãn n — CHƯA cài (kế hoạch Lát 3; hiện tại nhãn vẫn
+  "dính", không dời nhóm nháp).
+- (c) 2026-12-01: bộ lọc Tất cả/Đã có/Chưa có ở trang chi tiết chuyển xuống hàng
+  "Thêm tập đặc biệt" (Lát 2c).
+
+## 8. Việc kế tiếp (chỉ danh sách)
+
+- Tạo bộ không bắt buộc tập thường.
+- Hàng lọc "Nhóm" ở Bộ lọc.
+- Nháp ↔ nhãn (Lát 3).
+- Thu gọn trang nháp.
+
+(File này KHÔNG ghi số ca test — đã có `npm run verify`; KHÔNG ghi URL/token/email/sao
+lưu/bảo mật.)
+

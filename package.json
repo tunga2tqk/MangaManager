@@ -17,7 +17,8 @@
     "test:export": "tsx scripts/test-export.ts",
     "test:sheets": "tsx scripts/test-sheets.ts",
     "test:size": "tsx scripts/test-size.ts",
-    "test:grouptag": "tsx scripts/test-grouptag.ts"
+    "test:grouptag": "tsx scripts/test-grouptag.ts",
+    "verify": "tsx scripts/verify.ts"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",

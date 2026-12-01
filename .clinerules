@@ -1,0 +1,13 @@
+# Quy tắc làm việc của Cline trên repo MangaManager
+
+- Không dùng PowerShell (Get-Content/Set-Content/Out-File/-replace) để sửa file; chỉ dùng công cụ sửa file của Cline. Mọi file giữ UTF-8, không đổi chữ tiếng Việt.
+- Không chạy git ghi (commit/push/checkout/reset/stash/restore/clean/rebase); được chạy git chỉ-đọc (log, diff, status, show, ls-files, grep, check-ignore).
+- Bước 0 mỗi task Act: `git status --short` phải sạch và `git log --oneline -3` phải khớp điều kiện trong prompt, nếu không thì dừng và báo.
+- Không xóa được file (cấm PowerShell): khi cần xóa file thì nhờ người dùng xóa tay (Remove-Item ...).
+- Nếu prompt mâu thuẫn với code thật thì DỪNG và báo; không tự phát minh.
+- Chỉ báo việc thật sự đã làm, mỗi mục dẫn file:line; không báo thay đổi không tồn tại.
+- Cuối mỗi task Act: chạy `npm run verify` và dán nguyên bảng kết quả; số ca test cũ không được giảm.
+- Báo cáo gọn, tối đa ~60 dòng: dán nguyên `git status --short` và `git diff --stat`; bảng file đổi kèm số dòng +/-; chỗ lệch/dừng. KHÔNG viết mục hướng dẫn test tay.
+- Không chạy scripts/make-history-fixture.ts (tạo file mangamanager-history-fixture.json ở thư mục gốc).
+- Không in URL/token thật; không thêm console.log mới vào mã ứng dụng; không ghi thông tin bảo mật/cá nhân vào file trong repo (repo công khai).
+- Trả lời bằng tiếng Việt.
