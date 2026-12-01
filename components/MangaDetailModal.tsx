@@ -22,6 +22,12 @@ export const STATUS_COLORS = {
 
 export type ChapterFilter = 'all' | 'owned' | 'missing' | 'trial';
 
+const FILTER_LEGEND_BUTTONS: { key: ChapterFilter; label: string; color: string }[] = [
+  { key: 'missing', label: 'Chưa có', color: STATUS_COLORS.missing },
+  { key: 'owned', label: 'Đã có', color: STATUS_COLORS.owned },
+  { key: 'all', label: 'Tất cả', color: '#6366f1' },
+];
+
 interface MangaDetailModalProps {
   series: MangaSeries;
   owned: number;
@@ -190,15 +196,6 @@ export default function MangaDetailModal({
 
   const specialScale = getSpecialChapterScale(chapterSize);
 
-  const filterOptions: { key: ChapterFilter; label: string }[] = [
-    { key: 'all', label: 'Tất cả' },
-    { key: 'owned', label: 'Đã có' },
-    { key: 'missing', label: 'Chưa có' },
-  ];
-  if (hasTouched) {
-    filterOptions.push({ key: 'trial', label: 'Danh sách thử' });
-  }
-
   return (
     <>
       <View style={styles.detailHeader}>
@@ -222,40 +219,11 @@ export default function MangaDetailModal({
           <View style={styles.detailHeaderContent}>
             {!isGroup && (
               <Text style={styles.detailSubtitle} numberOfLines={2}>
-                {owned}/{total} tập · {(series.tags || []).join(', ')}
+                {owned}/{total} tập{series.tags && series.tags.length > 0 ? ` · ${series.tags.join(', ')}` : ''}
               </Text>
             )}
           </View>
         </View>
-
-        {/* Hàng 2: bộ chọn lọc chiếm toàn chiều ngang */}
-        {!isGroup && (
-          <View style={styles.detailFilterRow}>
-            <View style={styles.chapterFilterBar}>
-              {filterOptions.map(({ key, label }) => (
-                <Pressable
-                  key={key}
-                  style={[
-                    styles.chapterFilterBtn,
-                    effectiveFilter === key && styles.chapterFilterBtnActive,
-                    key === 'trial' && effectiveFilter === key && styles.chapterFilterBtnTrialActive,
-                  ]}
-                  onPress={() => onFilterChange(key)}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                    <Text
-                      style={[
-                        styles.chapterFilterBtnText,
-                        effectiveFilter === key && styles.chapterFilterBtnTextActive,
-                        key === 'trial' && effectiveFilter === key && styles.chapterFilterBtnTextTrialActive,
-                      ]}>
-                      {label}
-                    </Text>
-                  </View>
-                </Pressable>
-              ))}
-            </View>
-          </View>
-        )}
 
         {/* Hàng 3: nhãn "Nhóm" + 5 nút 1–5 trên cùng một hàng */}
         <View style={styles.groupTagRow}>
@@ -298,18 +266,25 @@ export default function MangaDetailModal({
 
       {!isGroup && (
         <View style={styles.legendRow}>
-          <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: STATUS_COLORS.missing }]} />
-            <Text style={styles.legendText}>Chưa có</Text>
-          </View>
-          <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: STATUS_COLORS.owned }]} />
-            <Text style={styles.legendText}>Đã có</Text>
-          </View>
           <Pressable style={styles.addSpecialButton} onPress={onAddSpecial}>
             <Ionicons name="add" size={16} color="#4338ca" />
             <Text style={styles.addSpecialButtonText}>Thêm tập đặc biệt</Text>
           </Pressable>
+          {FILTER_LEGEND_BUTTONS.map(({ key, label, color }) => {
+            const selected = effectiveFilter === key;
+            return (
+              <Pressable
+                key={key}
+                style={[styles.filterLegendBtn, selected && styles.filterLegendBtnActive]}
+                hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+                onPress={() => {
+                  if (!selected) onFilterChange(key);
+                }}>
+                <View style={[styles.legendDot, { backgroundColor: color }]} />
+                <Text style={[styles.filterLegendText, selected && styles.filterLegendTextActive]}>{label}</Text>
+              </Pressable>
+            );
+          })}
         </View>
       )}
 
@@ -471,9 +446,6 @@ const styles = StyleSheet.create({
   detailHeaderContent: {
     flex: 1,
   },
-  detailFilterRow: {
-    marginTop: 10,
-  },
   detailSubtitle: {
     fontSize: 13,
     color: '#64748b',
@@ -515,59 +487,38 @@ const styles = StyleSheet.create({
   groupTagBtnTextActive: {
     color: '#4338ca',
   },
-  chapterFilterBar: {
-    flexDirection: 'row',
-    backgroundColor: '#f1f5f9',
-    borderRadius: 8,
-    padding: 2,
-  },
-  chapterFilterBtn: {
-    flex: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 6,
-  },
-  chapterFilterBtnActive: {
-    backgroundColor: '#fff',
-  },
-  chapterFilterBtnText: {
-    fontSize: 12,
-    color: '#64748b',
-    fontWeight: '600',
-  },
-  chapterFilterBtnTextActive: {
-    color: '#6366f1',
-  },
-  chapterFilterBtnTrialActive: {
-    borderWidth: 1,
-    borderColor: PENDING_GOLD,
-  },
-  chapterFilterBtnTextTrialActive: {
-    color: PENDING_GOLD,
-  },
   legendRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
+    gap: 6,
     paddingHorizontal: GRID_PADDING,
     paddingVertical: 10,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
   },
   legendDot: {
     width: 10,
     height: 10,
     borderRadius: 5,
   },
-  legendText: {
+  filterLegendBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  filterLegendBtnActive: {
+    backgroundColor: '#eef2ff',
+  },
+  filterLegendText: {
     fontSize: 12,
     color: '#64748b',
+  },
+  filterLegendTextActive: {
+    color: '#4338ca',
+    fontWeight: '700',
   },
   addSpecialButton: {
     flexDirection: 'row',
@@ -575,11 +526,10 @@ const styles = StyleSheet.create({
     gap: 4,
     backgroundColor: '#eef2ff',
     borderRadius: 8,
-    paddingHorizontal: 12,
+    paddingHorizontal: 6,
     paddingVertical: 10,
     minHeight: 44,
     justifyContent: 'center',
-    marginLeft: 'auto',
   },
   addSpecialButtonText: {
     fontSize: 12,

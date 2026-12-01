@@ -1710,7 +1710,6 @@ export default function HomeScreen() {
 
       {screen === 'detail' && (
         <View style={styles.header}>
-          <Ionicons name="library-outline" size={28} color="#6366f1" />
           <Pressable
             style={styles.headerTitlePressable}
             onPress={() => {
