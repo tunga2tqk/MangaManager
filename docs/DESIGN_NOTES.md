@@ -23,6 +23,9 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
 - `SpecialChapter` (types/index.ts:16-22): `id: string` (khóa), `name`, `status`,
   `tags?`, `count?` (bản trùng).
 - `GroupTag = 1 | 2 | 3 | 4 | 5` (types/index.ts:24).
+- `totalChapters` là số tập thường, hợp lệ từ 0 trở lên: bộ có thể 0 tập thường (chỉ có
+  tập đặc biệt, hoặc chưa có tập nào). Tổng theo dõi = `totalChapters` + số tập đặc biệt
+  (components/MangaCard.tsx:21-23, `getTrackedCount`).
 
 ## 3. Nháp (mô hình A)
 
@@ -99,10 +102,11 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   "dính", không dời nhóm nháp).
 - (c) 2026-12-01: bộ lọc Tất cả/Đã có/Chưa có ở trang chi tiết chuyển xuống hàng
   "Thêm tập đặc biệt" (Lát 2c).
+- (d) 2026-12-02: tập thường tùy chọn — totalChapters = 0 hợp lệ (ô trống = 0); giảm
+  total có Alert khi mất tập đã có; "Chưa có tập" khi tổng theo dõi = 0 — ĐÃ CÀI.
 
 ## 8. Việc kế tiếp (chỉ danh sách)
 
-- Tạo bộ không bắt buộc tập thường.
 - Hàng lọc "Nhóm" ở Bộ lọc.
 - Nháp ↔ nhãn (Lát 3).
 - Thu gọn trang nháp.

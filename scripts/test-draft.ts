@@ -1259,6 +1259,26 @@ assert(
   'chia nhóm: nhãn I, II',
 );
 
+// ---------- 9. Khóa hành vi nháp: giảm total về 0 rồi hoàn nguyên phần thông tin cấp bộ ----------
+
+const ztBase = makeSeries({
+  id: 'zt',
+  name: 'Bộ 5 tập',
+  totalChapters: 5,
+  chapters: [ch(1, 'owned'), ch(2, 'owned'), ch(3, 'owned'), ch(4, 'missing'), ch(5, 'missing')],
+});
+const ztAfter = makeSeries({ id: 'zt', name: 'Bộ 5 tập', totalChapters: 0, chapters: [] });
+const ztOp = opBetween('zt-op', 'giảm tổng về 0', [ztBase], [ztAfter], 'deferred');
+const ztInfo = revertSeriesInfo([ztAfter], [ztOp], 'zt');
+const ztReverted = ztInfo.list.find((s) => s.id === 'zt');
+assert(ztReverted?.totalChapters === 5, 'nháp 0 tập: hoàn nguyên info => totalChapters về 5');
+assert(
+  (ztReverted?.chapters ?? []).length === 5 &&
+    (ztReverted?.chapters ?? []).filter((c) => c.status === 'owned').length === 3,
+  'nháp 0 tập: hoàn nguyên info => chapters khôi phục 5 tập (3 tập đã có)',
+);
+
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);
 

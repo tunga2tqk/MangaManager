@@ -19,6 +19,7 @@ import { useAppData } from '@/contexts/AppDataContext';
 import type { AttributeGroup, Chapter, ChapterStatus, GroupTag, MangaSeries } from '@/types';
 import { tagsMatch } from '@/utils/tags';
 import { removeSpecialChapter, toggleChapterStatus, toggleSpecialChapterStatus } from '@/utils/chapterOps';
+import { buildChaptersForTotal, countOwnedChaptersDropped, parseTotalInput } from '@/utils/seriesTotal';
 import { capMatches, findChapterMatches, normalizeQueryText, parseSearchQuery, REGULAR_SEARCH_CAP } from '@/utils/searchOps';
 import { DEFAULT_GROUP_TAG, GROUP_TAGS, getGroupTag, sameSeriesListIgnoringGroupTag } from '@/utils/groupTagOps';
 import {
@@ -862,7 +863,7 @@ export default function HomeScreen() {
 
   const handleSaveSeries = () => {
     const name = formName.trim();
-    const total = parseInt(formTotal, 10);
+    const total = parseTotalInput(formTotal);
     const newTags = formNewTags.split(',').map((t) => t.trim()).filter(Boolean);
 
     // Collect values from attribute group inputs
@@ -887,177 +888,186 @@ export default function HomeScreen() {
       return;
     }
 
-    if (!isGroup && (isNaN(total) || total <= 0)) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng nhập tổng số tập hợp lệ.');
+    // Bộ thường cho phép 0 tập: ô trống = 0, hợp lệ (chỉ cần tên).
+
+    const existing = editingSeriesId ? seriesList.find((s) => s.id === editingSeriesId) : undefined;
+    if (editingSeriesId && !existing) {
+      Alert.alert('Lỗi', 'Không tìm thấy bộ truyện.');
       return;
     }
 
-    // Auto update attribute groups to include newly typed tags (chỉ áp dụng cho bộ thường)
-    if (!isGroup && groupValuesToSave.length > 0) {
-      setAttributeGroups((prevGroups) =>
-        prevGroups.map((g) => {
-          const itemsForGroup = groupValuesToSave.filter((item) => item.groupId === g.id);
-          if (itemsForGroup.length === 0) return g;
-          const newTagsToAdd = itemsForGroup
-            .map((item) => item.value)
-            .filter((val) => !g.tags.some((existing) => existing.toLowerCase() === val.toLowerCase()));
-          if (newTagsToAdd.length === 0) return g;
-          return { ...g, tags: [...g.tags, ...newTagsToAdd] };
-        }),
-      );
-    }
+    // Số tập thường "đã có" bị rơi khi giảm total (chỉ nhánh SỬA bộ thường).
+    const dropped = editingSeriesId && !isGroup ? countOwnedChaptersDropped(existing?.chapters, total) : 0;
 
-    // ---- Dựng danh sách nháp (bộ chứa thuần chỉ đổi tên, không đụng chapters/total/tags/ảnh) ----
-    let workingList: MangaSeries[];
-    let savedSeries: MangaSeries;
-    let tagChanged = false;
+    // Giữ nguyên hành vi xem trước: tập MỚI (số không có trong existing) lấy trạng thái
+    // từ previewChapters nếu người dùng đã đổi trong form.
+    const withPreview = (chapters: Chapter[], existingChapters: Chapter[]): Chapter[] =>
+      chapters.map((c) => {
+        if (existingChapters.some((e) => e.number === c.number)) return c;
+        const preview = previewChapters.find((p) => p.number === c.number);
+        return preview ? { ...c, status: preview.status } : c;
+      });
 
-    if (editingSeriesId) {
-      const existing = seriesList.find((s) => s.id === editingSeriesId);
-      if (!existing) {
-        Alert.alert('Lỗi', 'Không tìm thấy bộ truyện.');
-        return;
-      }
-      // Nhãn nhóm là "dính": chỉ đổi qua setSeriesGroupTag (history 'none'), không đi vào record.
-      tagChanged = formGroupTag !== getGroupTag(existing);
-      if (isGroup) {
-        const duplicate = seriesList.find(
-          (s) =>
-            s.isGroup === true &&
-            s.id !== editingSeriesId &&
-            s.name.toLowerCase() === name.toLowerCase(),
+    const doSave = () => {
+      // Auto update attribute groups to include newly typed tags (chỉ áp dụng cho bộ thường)
+      if (!isGroup && groupValuesToSave.length > 0) {
+        setAttributeGroups((prevGroups) =>
+          prevGroups.map((g) => {
+            const itemsForGroup = groupValuesToSave.filter((item) => item.groupId === g.id);
+            if (itemsForGroup.length === 0) return g;
+            const newTagsToAdd = itemsForGroup
+              .map((item) => item.value)
+              .filter((val) => !g.tags.some((existing) => existing.toLowerCase() === val.toLowerCase()));
+            if (newTagsToAdd.length === 0) return g;
+            return { ...g, tags: [...g.tags, ...newTagsToAdd] };
+          }),
         );
-        if (duplicate) {
-          Alert.alert('Tên không hợp lệ', groupErrorToMessage('duplicate-name'));
-          return;
+      }
+
+      // ---- Dựng danh sách nháp (bộ chứa thuần chỉ đổi tên, không đụng chapters/total/tags/ảnh) ----
+      let workingList: MangaSeries[];
+      let savedSeries: MangaSeries;
+      let tagChanged = false;
+
+      if (editingSeriesId) {
+        const ex = existing!;
+        // Nhãn nhóm là "dính": chỉ đổi qua setSeriesGroupTag (history 'none'), không đi vào record.
+        tagChanged = formGroupTag !== getGroupTag(ex);
+        if (isGroup) {
+          const duplicate = seriesList.find(
+            (s) =>
+              s.isGroup === true &&
+              s.id !== editingSeriesId &&
+              s.name.toLowerCase() === name.toLowerCase(),
+          );
+          if (duplicate) {
+            Alert.alert('Tên không hợp lệ', groupErrorToMessage('duplicate-name'));
+            return;
+          }
+          savedSeries = { ...ex, name };
+        } else {
+          const existingChapters = ex.chapters || [];
+          const newChapters = withPreview(buildChaptersForTotal(existingChapters, total), existingChapters);
+          savedSeries = {
+            ...ex,
+            name,
+            totalChapters: total,
+            tags: tags.length ? tags : ex.tags ?? [],
+            chapters: newChapters,
+          } as MangaSeries;
         }
-        savedSeries = { ...existing, name };
+        workingList = seriesList.map((s) => (s.id === editingSeriesId ? savedSeries : s));
       } else {
-        const existingChapters = existing.chapters || [];
-        const newChapters = Array.from({ length: total }, (_, i) => {
-          const number = i + 1;
-          const existingChapter = existingChapters.find((c) => c.number === number);
-          const preview = previewChapters.find((ch) => ch.number === number);
-          return {
-            number,
-            status: existingChapter?.status ?? preview?.status ?? 'missing',
-            tags: existingChapter?.tags ?? preview?.tags ?? [],
-          } as Chapter;
-        });
+        const newId = generateId();
+        if (createParentId != null) {
+          const parentExists = seriesList.some((s) => s.id === createParentId);
+          if (!parentExists || isCyclic(newId, createParentId, seriesList)) {
+            Alert.alert('Không thể tạo', 'Bộ cha không còn tồn tại hoặc thao tác tạo vòng lặp.');
+            resetCreateForm();
+            setShowCreateModal(false);
+            return;
+          }
+        }
         savedSeries = {
-          ...existing,
+          id: newId,
           name,
           totalChapters: total,
-          tags: tags.length ? tags : existing.tags ?? [],
-          chapters: newChapters,
+          tags: tags,
+          groupTag: formGroupTag,
+          ...(createParentId != null ? { parentId: createParentId } : {}),
+          chapters: withPreview(buildChaptersForTotal([], total), []),
         } as MangaSeries;
+        workingList = [savedSeries, ...seriesList];
       }
-      workingList = seriesList.map((s) => (s.id === editingSeriesId ? savedSeries : s));
-    } else {
-      const newId = generateId();
-      if (createParentId != null) {
-        const parentExists = seriesList.some((s) => s.id === createParentId);
-        if (!parentExists || isCyclic(newId, createParentId, seriesList)) {
-          Alert.alert('Không thể tạo', 'Bộ cha không còn tồn tại hoặc thao tác tạo vòng lặp.');
-          resetCreateForm();
-          setShowCreateModal(false);
+
+      // Áp dụng nháp cha/con (chỉ ở chế độ chỉnh sửa) trên CHÍNH workingList đang lưu.
+      const groupDescriptionParts: string[] = [];
+
+      if (editingSeriesId) {
+        const applied = applyGroupDraft({
+          seriesId: editingSeriesId,
+          list: workingList,
+          newGroupName: formNewGroupName || undefined,
+          parentId: formGroupId,
+          addedChildIds: formAddedChildIds,
+          removedChildIds: formRemovedChildIds,
+        });
+        if (!applied.ok) {
+          Alert.alert('Không thể lưu', groupErrorToMessage(applied.code ?? 'not-found'));
           return;
         }
+        workingList = applied.seriesList;
+        if (applied.parentDescription) groupDescriptionParts.push(applied.parentDescription);
+        if (applied.removedCount > 0) groupDescriptionParts.push(`gỡ ${applied.removedCount} bộ nhỏ`);
+        if (applied.addedCount > 0) groupDescriptionParts.push(`thêm ${applied.addedCount} bộ nhỏ`);
       }
-      savedSeries = {
-        id: newId,
-        name,
-        totalChapters: total,
-        tags: tags,
-        groupTag: formGroupTag,
-        ...(createParentId != null ? { parentId: createParentId } : {}),
-        chapters: Array.from({ length: total }, (_, i) => {
-          const number = i + 1;
-          const preview = previewChapters.find((ch) => ch.number === number);
-          return {
-            number,
-            status: preview?.status ?? 'missing',
-            tags: [],
-          } as Chapter;
-        }),
-      } as MangaSeries;
-      workingList = [savedSeries, ...seriesList];
-    }
 
-    // Áp dụng nháp cha/con (chỉ ở chế độ chỉnh sửa) trên CHÍNH workingList đang lưu.
-    const groupDescriptionParts: string[] = [];
-
-    if (editingSeriesId) {
-      const applied = applyGroupDraft({
-        seriesId: editingSeriesId,
-        list: workingList,
-        newGroupName: formNewGroupName || undefined,
-        parentId: formGroupId,
-        addedChildIds: formAddedChildIds,
-        removedChildIds: formRemovedChildIds,
-      });
-      if (!applied.ok) {
-        Alert.alert('Không thể lưu', groupErrorToMessage(applied.code ?? 'not-found'));
-        return;
+      let details: string;
+      let action: string;
+      let label: string;
+      if (isGroup) {
+        details = `Chỉnh sửa bộ lớn "${name}"`;
+        action = 'Edited group';
+        label = 'Sửa bộ lớn';
+      } else {
+        details = editingSeriesId ? `Chỉnh sửa bộ truyện "${name}"` : `Tạo bộ truyện "${name}"`;
+        action = editingSeriesId ? 'Edited series' : 'Created series';
+        label = editingSeriesId ? 'Sửa bộ truyện' : 'Tạo bộ truyện';
       }
-      workingList = applied.seriesList;
-      if (applied.parentDescription) groupDescriptionParts.push(applied.parentDescription);
-      if (applied.removedCount > 0) groupDescriptionParts.push(`gỡ ${applied.removedCount} bộ nhỏ`);
-      if (applied.addedCount > 0) groupDescriptionParts.push(`thêm ${applied.addedCount} bộ nhỏ`);
-    }
+      if (groupDescriptionParts.length > 0) {
+        details = `${details} · ${groupDescriptionParts.join(' · ')}`;
+      }
 
-    let details: string;
-    let action: string;
-    let label: string;
-    if (isGroup) {
-      details = `Chỉnh sửa bộ lớn "${name}"`;
-      action = 'Edited group';
-      label = 'Sửa bộ lớn';
-    } else {
-      details = editingSeriesId ? `Chỉnh sửa bộ truyện "${name}"` : `Tạo bộ truyện "${name}"`;
-      action = editingSeriesId ? 'Edited series' : 'Created series';
-      label = editingSeriesId ? 'Sửa bộ truyện' : 'Tạo bộ truyện';
-    }
-    if (groupDescriptionParts.length > 0) {
-      details = `${details} · ${groupDescriptionParts.join(' · ')}`;
-    }
-
-    // Nhãn nhóm là "dính": thay đổi nhãn đi qua setSeriesGroupTag (history 'none'), KHÔNG đi vào
-    // record(history:true), để khi đang Nháp không bị ép thành op nháp/gán nhóm nháp chỉ vì đổi nhãn.
-    if (editingSeriesId && tagChanged) {
-      // workingList giữ nguyên nhãn cũ (savedSeries dùng spread existing), nên so sánh bỏ qua nhãn
-      // để biết có thay đổi THẬT nào khác ngoài nhãn hay không.
-      const hasOtherChanges = !sameSeriesListIgnoringGroupTag(seriesList, workingList);
-      if (hasOtherChanges) {
-        // Ghi phần thay đổi khác (nhãn cũ) trước, rồi mới đổi nhãn (lời gọi sau thấy kết quả lời gọi trước).
-        record(label, workingList, {
+      // Nhãn nhóm là "dính": thay đổi nhãn đi qua setSeriesGroupTag (history 'none'), KHÔNG đi vào
+      // record(history:true), để khi đang Nháp không bị ép thành op nháp/gán nhóm nháp chỉ vì đổi nhãn.
+      if (editingSeriesId && tagChanged) {
+        // workingList giữ nguyên nhãn cũ (savedSeries dùng spread existing), nên so sánh bỏ qua nhãn
+        // để biết có thay đổi THẬT nào khác ngoài nhãn hay không.
+        const hasOtherChanges = !sameSeriesListIgnoringGroupTag(seriesList, workingList);
+        if (hasOtherChanges) {
+          // Ghi phần thay đổi khác (nhãn cũ) trước, rồi mới đổi nhãn (lời gọi sau thấy kết quả lời gọi trước).
+          record(label, workingList, {
+            history: true,
+            historyAction: action,
+            detail: details,
+            historySeries: savedSeries,
+          });
+          setSeriesGroupTag(editingSeriesId, formGroupTag);
+        } else {
+          // Chỉ đổi nhãn: không ghi lịch sử.
+          setSeriesGroupTag(editingSeriesId, formGroupTag);
+        }
+      } else {
+        const saved = record(label, workingList, {
           history: true,
           historyAction: action,
           detail: details,
           historySeries: savedSeries,
         });
-        setSeriesGroupTag(editingSeriesId, formGroupTag);
-      } else {
-        // Chỉ đổi nhãn: không ghi lịch sử.
-        setSeriesGroupTag(editingSeriesId, formGroupTag);
+        if (!saved) {
+          // Không ghi gì nếu thật sự không có thay đổi nào (no-op).
+          resetCreateForm();
+          setShowCreateModal(false);
+          return;
+        }
       }
-    } else {
-      const saved = record(label, workingList, {
-        history: true,
-        historyAction: action,
-        detail: details,
-        historySeries: savedSeries,
-      });
-      if (!saved) {
-        // Không ghi gì nếu thật sự không có thay đổi nào (no-op).
-        resetCreateForm();
-        setShowCreateModal(false);
-        return;
-      }
-    }
 
-    resetCreateForm();
-    setShowCreateModal(false);
+      resetCreateForm();
+      setShowCreateModal(false);
+    };
+
+    if (dropped > 0) {
+      Alert.alert(
+        'Giảm số tập thường',
+        `Tổng số tập mới là ${total}. Việc này sẽ xóa các tập từ ${total + 1} trở đi, trong đó có ${dropped} tập đã có. Tiếp tục?`,
+        [
+          { text: 'Hủy', style: 'cancel' },
+          { text: 'Tiếp tục', style: 'destructive', onPress: doSave },
+        ],
+      );
+    } else {
+      doSave();
+    }
   };
 
   const handleTogglePreviewChapter = (chapterNumber: number) => {
@@ -1892,7 +1902,7 @@ export default function HomeScreen() {
                   <Text style={styles.label}>Tổng số tập</Text>
                   <TextInput
                     style={styles.input}
-                    placeholder="Chỉ nhập số, ví dụ: 12"
+                    placeholder="Để trống nếu chưa có tập thường"
                     placeholderTextColor="#94a3b8"
                     value={formTotal}
                     onChangeText={(text) => setFormTotal(text.replace(/[^0-9]/g, ''))}
