@@ -878,5 +878,23 @@ assert(bgKeep.list[0].groupTag === 4 && bgKeep.list[0].isGroup === true, 'nhãn 
 const bgNorm = normalizeSeriesList([makeSeries({ id: 'gt-bgn', name: 'Bộ lớn chuẩn hóa', isGroup: true, groupTag: 3 })]);
 assert(bgNorm[0].groupTag === 3 && bgNorm[0].isGroup === true, 'nhãn bộ lớn: normalizeSeriesList giữ nhãn 3');
 
+
+// 16. Tương thích bộ 0 tập thường: totalChapters 0 + chapters [] giữ 0.
+const zeroReg = parseImportJson(JSON.stringify({ seriesList: [{ id: 'zero-reg', name: 'Zero', totalChapters: 0, chapters: [] }] }));
+assert(zeroReg.list[0].totalChapters === 0 && zeroReg.list[0].chapters.length === 0, 'import: totalChapters 0 + chapters [] giữ 0');
+
+// 17. totalChapters 0 + chỉ tập đặc biệt giữ 0 tập thường.
+const zeroSpec = parseImportJson(JSON.stringify({
+  seriesList: [{ id: 'zero-sp', name: 'Zero ĐB', totalChapters: 0, chapters: [], specialChapters: [{ id: 'sp1', name: 'ĐB', status: 'owned' }] }],
+}));
+assert(zeroSpec.list[0].totalChapters === 0 && zeroSpec.list[0].chapters.length === 0, 'import: totalChapters 0 + chỉ tập đặc biệt giữ 0');
+assert(zeroSpec.list[0].specialChapters?.length === 1, 'import: bộ 0 tập thường vẫn giữ tập đặc biệt');
+
+// 18. totalChapters thiếu + có chapters suy ra length (hành vi cũ).
+const inferTotal = parseImportJson(JSON.stringify({
+  seriesList: [{ id: 'zero-inf', name: 'Suy ra', chapters: [{ number: 1, status: 'owned' }, { number: 2, status: 'missing' }] }],
+}));
+assert(inferTotal.list[0].totalChapters === 2, 'import: totalChapters thiếu + 2 chapters => suy ra 2');
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

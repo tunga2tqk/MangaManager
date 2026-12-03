@@ -17,6 +17,7 @@
     "test:export": "tsx scripts/test-export.ts",
     "test:sheets": "tsx scripts/test-sheets.ts",
     "test:size": "tsx scripts/test-size.ts",
+    "test:total": "tsx scripts/test-series-total.ts",
     "test:grouptag": "tsx scripts/test-grouptag.ts",
     "verify": "tsx scripts/verify.ts"
   },

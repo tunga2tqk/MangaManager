@@ -11,6 +11,7 @@ import {
   getLongestLabelLen,
   getSpecialChapterScale,
 } from '@/utils/sizeOps';
+import { formatOwnedOfTotal } from '@/utils/seriesTotal';
 
 const GRID_PADDING = 16;
 const GRID_GAP = 10;
@@ -219,7 +220,7 @@ export default function MangaDetailModal({
           <View style={styles.detailHeaderContent}>
             {!isGroup && (
               <Text style={styles.detailSubtitle} numberOfLines={2}>
-                {owned}/{total} tập{series.tags && series.tags.length > 0 ? ` · ${series.tags.join(', ')}` : ''}
+                {formatOwnedOfTotal(owned, total)}{series.tags && series.tags.length > 0 ? ` · ${series.tags.join(', ')}` : ''}
               </Text>
             )}
           </View>
@@ -318,6 +319,12 @@ export default function MangaDetailModal({
               ))}
             </View>
           )
+        )}
+
+        {!isGroup && series.chapters.length === 0 && specialChapters.length === 0 && (
+          <Text style={styles.regularEmptyHint}>
+            Chưa có tập nào. Chạm tên bộ để đặt số tập thường, hoặc bấm "Thêm tập đặc biệt".
+          </Text>
         )}
 
         {specialChapters.length > 0 && (
@@ -570,6 +577,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   specialEmptyHint: {
+    fontSize: 13,
+    color: '#94a3b8',
+    fontStyle: 'italic',
+    paddingVertical: 24,
+    textAlign: 'center',
+  },
+  regularEmptyHint: {
     fontSize: 13,
     color: '#94a3b8',
     fontStyle: 'italic',

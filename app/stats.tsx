@@ -7,6 +7,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { getOwnedCount, getTrackedCount } from '@/components/MangaCard';
 import { useAppData } from '@/contexts/AppDataContext';
 import type { MangaSeries } from '@/types';
+import { formatOwnedOfTotal } from '@/utils/seriesTotal';
 
 const COMPLETE_COLOR = '#4CAF50';
 const IN_PROGRESS_COLOR = '#f59e0b';
@@ -71,7 +72,7 @@ export default function StatsScreen() {
             <View style={styles.overviewStatDivider} />
             <View style={styles.overviewStatItem}>
               <Text style={styles.overviewStatValue}>
-                {stats.totalAppOwned} / {stats.totalAppTarget}
+                {stats.totalAppTarget > 0 ? `${stats.totalAppOwned} / ${stats.totalAppTarget}` : 'Chưa có tập'}
               </Text>
               <Text style={styles.overviewStatLabel}>Tập sở hữu / mục tiêu</Text>
             </View>
@@ -108,7 +109,7 @@ export default function StatsScreen() {
                   <Text style={styles.seriesPercent}>{percent}%</Text>
                 </View>
                 <Text style={styles.seriesMeta}>
-                  {owned}/{total} tập
+                  {formatOwnedOfTotal(owned, total)}
                 </Text>
                 <View style={styles.progressTrack}>
                   <View
