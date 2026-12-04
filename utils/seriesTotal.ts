@@ -1,4 +1,4 @@
-import type { Chapter } from '@/types';
+import type { Chapter, MangaSeries } from '@/types';
 
 /**
  * Đọc tổng số tập thường từ ô nhập liệu.
@@ -51,4 +51,25 @@ export function countOwnedChaptersDropped(existing: Chapter[] | undefined, newTo
 export function formatOwnedOfTotal(owned: number, trackedTotal: number): string {
   if (!Number.isFinite(trackedTotal) || trackedTotal <= 0) return 'Chưa có tập';
   return `${owned}/${trackedTotal} tập`;
+}
+
+export interface SeriesChapterCounts {
+  all: number;
+  owned: number;
+  missing: number;
+}
+
+/**
+ * Đếm tập của một bộ theo TRẠNG THÁI, tính theo SỐ TẬP (mỗi tập = 1, kể cả bản trùng count > 1).
+ * - all = tổng theo dõi = totalChapters + số tập đặc biệt (khớp getTrackedCount).
+ * - owned = số tập (thường + đặc biệt) đang "đã có".
+ * - missing = all - owned (luôn thỏa owned + missing = all).
+ */
+export function countSeriesChapterStatus(series: MangaSeries): SeriesChapterCounts {
+  const specialChapters = series.specialChapters || [];
+  const all = series.totalChapters + specialChapters.length;
+  const owned =
+    series.chapters.filter((chapter) => chapter.status === 'owned').length +
+    specialChapters.filter((chapter) => chapter.status === 'owned').length;
+  return { all, owned, missing: all - owned };
 }

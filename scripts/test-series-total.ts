@@ -1,7 +1,8 @@
-import type { Chapter } from '../types';
+import type { Chapter, MangaSeries, SpecialChapter } from '../types';
 import {
   buildChaptersForTotal,
   countOwnedChaptersDropped,
+  countSeriesChapterStatus,
   formatOwnedOfTotal,
   parseTotalInput,
 } from '../utils/seriesTotal';
@@ -21,6 +22,14 @@ function assert(condition: boolean, label: string): void {
 
 function ch(number: number, status: Chapter['status'] = 'missing', tags?: string[]): Chapter {
   return tags === undefined ? { number, status } : { number, status, tags };
+}
+
+function sp(id: string, status: Chapter['status'] = 'missing', count?: number): SpecialChapter {
+  return count === undefined ? { id, name: id, status } : { id, name: id, status, count };
+}
+
+function mkSeries(totalChapters: number, chapters: Chapter[], specialChapters?: SpecialChapter[]): MangaSeries {
+  return { id: 's', name: 'S', totalChapters, chapters, specialChapters };
 }
 
 // Logic inline cũ (bản không có preview) — đối chiếu 1:1 với buildChaptersForTotal.
@@ -130,6 +139,49 @@ assert(formatOwnedOfTotal(0, 5) === '0/5 tập', 'formatOwnedOfTotal: 0 trên 5 
 assert(formatOwnedOfTotal(3, 10) === '3/10 tập', 'formatOwnedOfTotal: 3 trên 10 => 3/10 tập');
 assert(formatOwnedOfTotal(1, -1) === 'Chưa có tập', 'formatOwnedOfTotal: trackedTotal âm => Chưa có tập');
 assert(formatOwnedOfTotal(0, Number.NaN) === 'Chưa có tập', 'formatOwnedOfTotal: trackedTotal NaN => Chưa có tập');
+
+// ---------- countSeriesChapterStatus ----------
+assert(
+  JSON.stringify(countSeriesChapterStatus(mkSeries(0, []))) === JSON.stringify({ all: 0, owned: 0, missing: 0 }),
+  'countSeriesChapterStatus: bộ 0 tập => {0,0,0}',
+);
+assert(
+  JSON.stringify(countSeriesChapterStatus(mkSeries(0, [], [sp('a', 'owned'), sp('b', 'missing')]))) ===
+    JSON.stringify({ all: 2, owned: 1, missing: 1 }),
+  'countSeriesChapterStatus: chỉ tập đặc biệt => {2,1,1}',
+);
+assert(
+  JSON.stringify(
+    countSeriesChapterStatus(mkSeries(3, [ch(1, 'owned'), ch(2, 'missing'), ch(3, 'owned')], [sp('a', 'owned')])),
+  ) === JSON.stringify({ all: 4, owned: 3, missing: 1 }),
+  'countSeriesChapterStatus: thường + đặc biệt => {4,3,1}',
+);
+assert(
+  countSeriesChapterStatus(mkSeries(2, [{ number: 1, status: 'owned', count: 3 }, ch(2, 'missing')])).owned === 1,
+  'countSeriesChapterStatus: tập bản trùng (count 3) vẫn tính 1 tập đã có',
+);
+const inv = countSeriesChapterStatus(
+  mkSeries(
+    5,
+    [ch(1, 'owned'), ch(2, 'owned'), ch(3, 'missing'), ch(4, 'missing'), ch(5, 'missing')],
+    [sp('a', 'owned'), sp('b', 'missing')],
+  ),
+);
+assert(inv.all === 7 && inv.owned === 3 && inv.missing === 4 && inv.owned + inv.missing === inv.all, 'countSeriesChapterStatus: owned + missing = all');
+assert(
+  JSON.stringify(countSeriesChapterStatus(mkSeries(3, [ch(1, 'owned'), ch(2, 'owned'), ch(3, 'owned')]))) ===
+    JSON.stringify({ all: 3, owned: 3, missing: 0 }),
+  'countSeriesChapterStatus: toàn owned + specialChapters undefined => {3,3,0}',
+);
+assert(
+  JSON.stringify(countSeriesChapterStatus(mkSeries(4, [ch(1, 'missing'), ch(2, 'missing'), ch(3, 'missing'), ch(4, 'missing')]))) ===
+    JSON.stringify({ all: 4, owned: 0, missing: 4 }),
+  'countSeriesChapterStatus: toàn missing => {4,0,4}',
+);
+assert(
+  countSeriesChapterStatus(mkSeries(2, [ch(1, 'owned'), ch(2, 'missing')], [sp('a', 'owned', 2)])).owned === 2,
+  'countSeriesChapterStatus: tập đặc biệt bản trùng (count 2) vẫn tính 1 tập đã có',
+);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

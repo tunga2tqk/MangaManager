@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { SCREEN_WIDTH } from '@/constants/layout';
 import { PENDING_GOLD } from '@/styles/homeStyles';
@@ -11,7 +11,7 @@ import {
   getLongestLabelLen,
   getSpecialChapterScale,
 } from '@/utils/sizeOps';
-import { formatOwnedOfTotal } from '@/utils/seriesTotal';
+import { countSeriesChapterStatus } from '@/utils/seriesTotal';
 
 const GRID_PADDING = 16;
 const GRID_GAP = 10;
@@ -31,18 +31,13 @@ const FILTER_LEGEND_BUTTONS: { key: ChapterFilter; label: string; color: string 
 
 interface MangaDetailModalProps {
   series: MangaSeries;
-  owned: number;
-  total: number;
   chapterFilter: ChapterFilter;
   filteredChapters: Chapter[];
   chapterSize: number;
   path?: MangaSeries[];
   children?: MangaSeries[];
-  onBack: () => void;
   onBreadcrumbPress?: (id: string) => void;
   onChildPress?: (id: string) => void;
-  onCoverPress: (uri: string | null) => void;
-  onOpenGallery: () => void;
   onGroupTagChange: (tag: GroupTag) => void;
   onFilterChange: (filter: ChapterFilter) => void;
   onAddSpecial: () => void;
@@ -142,18 +137,13 @@ export function ChapterCell({
 
 export default function MangaDetailModal({
   series,
-  owned,
-  total,
   chapterFilter,
   filteredChapters,
   chapterSize,
   path,
   children,
-  onBack,
   onBreadcrumbPress,
   onChildPress,
-  onCoverPress,
-  onOpenGallery,
   onGroupTagChange,
   onFilterChange,
   onAddSpecial,
@@ -163,6 +153,7 @@ export default function MangaDetailModal({
   highlightedSpecialIds = [],
 }: MangaDetailModalProps) {
   const isGroup = series.isGroup === true;
+  const counts = countSeriesChapterStatus(series);
   const highlightedChapterNumberSet: ReadonlySet<number> = Array.isArray(highlightedChapterNumbers)
     ? new Set(highlightedChapterNumbers)
     : highlightedChapterNumbers;
@@ -200,33 +191,7 @@ export default function MangaDetailModal({
   return (
     <>
       <View style={styles.detailHeader}>
-        {/* Hàng 1: nút quay lại | ảnh bìa | khối chữ thống kê */}
-        <View style={styles.detailHeaderTopRow}>
-          <Pressable style={styles.backButton} onPress={onBack}>
-            <Ionicons name="arrow-back" size={24} color="#1e293b" />
-          </Pressable>
-
-          <Pressable
-            style={styles.detailCoverWrap}
-            onPress={() => onCoverPress(series.coverImageUri || series.galleryImageUris?.[0] || null)}
-            onLongPress={onOpenGallery}>
-            {series.coverImageUri ? (
-              <Image source={{ uri: series.coverImageUri }} style={styles.detailCoverImage} />
-            ) : (
-              <Ionicons name="library" size={30} color="#6366f1" />
-            )}
-          </Pressable>
-
-          <View style={styles.detailHeaderContent}>
-            {!isGroup && (
-              <Text style={styles.detailSubtitle} numberOfLines={2}>
-                {formatOwnedOfTotal(owned, total)}{series.tags && series.tags.length > 0 ? ` · ${series.tags.join(', ')}` : ''}
-              </Text>
-            )}
-          </View>
-        </View>
-
-        {/* Hàng 3: nhãn "Nhóm" + 5 nút 1–5 trên cùng một hàng */}
+        {/* Hàng "Nhóm" + 5 nút 1–5 trên cùng một hàng */}
         <View style={styles.groupTagRow}>
           <Text style={styles.groupTagLabel}>Nhóm</Text>
           {GROUP_TAGS.map((tag) => {
@@ -267,12 +232,9 @@ export default function MangaDetailModal({
 
       {!isGroup && (
         <View style={styles.legendRow}>
-          <Pressable style={styles.addSpecialButton} onPress={onAddSpecial}>
-            <Ionicons name="add" size={16} color="#4338ca" />
-            <Text style={styles.addSpecialButtonText}>Thêm tập đặc biệt</Text>
-          </Pressable>
           {FILTER_LEGEND_BUTTONS.map(({ key, label, color }) => {
             const selected = effectiveFilter === key;
+            const count = key === 'owned' ? counts.owned : key === 'missing' ? counts.missing : counts.all;
             return (
               <Pressable
                 key={key}
@@ -281,11 +243,24 @@ export default function MangaDetailModal({
                 onPress={() => {
                   if (!selected) onFilterChange(key);
                 }}>
-                <View style={[styles.legendDot, { backgroundColor: color }]} />
-                <Text style={[styles.filterLegendText, selected && styles.filterLegendTextActive]}>{label}</Text>
+                <View style={styles.filterLegendLabelRow}>
+                  <View style={[styles.legendDot, { backgroundColor: color }]} />
+                  <Text style={[styles.filterLegendText, selected && styles.filterLegendTextActive]}>{label}</Text>
+                </View>
+                <Text
+                  style={[styles.filterLegendCount, selected && styles.filterLegendTextActive]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.7}>
+                  {count}
+                </Text>
               </Pressable>
             );
           })}
+          <Pressable style={styles.addSpecialButton} onPress={onAddSpecial}>
+            <Ionicons name="add" size={16} color="#4338ca" />
+            <Text style={styles.addSpecialButtonText}>+ Thêm</Text>
+          </Pressable>
         </View>
       )}
 
@@ -424,40 +399,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#e2e8f0',
   },
-  detailHeaderTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  backButton: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  detailCoverWrap: {
-    width: 56,
-    height: 56,
-    borderRadius: 12,
-    backgroundColor: '#eef2ff',
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-  },
-  detailCoverImage: {
-    width: '100%',
-    height: '100%',
-  },
-  detailHeaderContent: {
-    flex: 1,
-  },
-  detailSubtitle: {
-    fontSize: 13,
-    color: '#64748b',
-    flexShrink: 1,
-  },
   groupTagRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -496,7 +437,7 @@ const styles = StyleSheet.create({
   },
   legendRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'stretch',
     gap: 6,
     paddingHorizontal: GRID_PADDING,
     paddingVertical: 10,
@@ -507,17 +448,23 @@ const styles = StyleSheet.create({
     borderRadius: 5,
   },
   filterLegendBtn: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 2,
     paddingVertical: 4,
     paddingHorizontal: 4,
     borderRadius: 6,
     borderWidth: 1,
     borderColor: 'transparent',
+    minWidth: 44,
   },
   filterLegendBtnActive: {
     backgroundColor: '#eef2ff',
+  },
+  filterLegendLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   filterLegendText: {
     fontSize: 12,
@@ -526,6 +473,11 @@ const styles = StyleSheet.create({
   filterLegendTextActive: {
     color: '#4338ca',
     fontWeight: '700',
+  },
+  filterLegendCount: {
+    fontSize: 11,
+    color: '#64748b',
+    fontWeight: '600',
   },
   addSpecialButton: {
     flexDirection: 'row',
@@ -537,6 +489,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     minHeight: 44,
     justifyContent: 'center',
+    marginLeft: 'auto',
   },
   addSpecialButtonText: {
     fontSize: 12,

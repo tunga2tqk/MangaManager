@@ -113,6 +113,9 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   "Thêm tập đặc biệt" (Lát 2c).
 - (d) 2026-12-02: tập thường tùy chọn — totalChapters = 0 hợp lệ (ô trống = 0); giảm
   total có Alert khi mất tập đã có; "Chưa có tập" khi tổng theo dõi = 0 — ĐÃ CÀI.
+- (e) 2026-12-04: header chi tiết gọn lại (back góc trên trái, bỏ ảnh đại diện và "N/M tập";
+  ba nút Chưa có/Đã có/Tất cả hai dòng kèm số đếm ở bên trái; nút "+ Thêm" bên phải;
+  tiêu đề hộp thoại thêm đổi tên).
 
 ## 8. Việc kế tiếp (chỉ danh sách)
 

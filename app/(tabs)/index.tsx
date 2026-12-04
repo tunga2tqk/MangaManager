@@ -1740,6 +1740,9 @@ export default function HomeScreen() {
 
       {screen === 'detail' && (
         <View style={styles.header}>
+          <Pressable style={styles.headerBackButton} onPress={handleDetailBack} hitSlop={8}>
+            <Ionicons name="arrow-back" size={24} color="#1e293b" />
+          </Pressable>
           <Pressable
             style={styles.headerTitlePressable}
             onPress={() => {
@@ -1760,21 +1763,13 @@ export default function HomeScreen() {
           <View style={styles.detailOverlay}>
             <MangaDetailModal
               series={selectedSeries}
-              owned={getOwnedCount(selectedSeries)}
-              total={getTrackedCount(selectedSeries)}
               chapterFilter={chapterFilter}
               filteredChapters={filteredChapters}
               chapterSize={chapterSize}
               path={detailPath}
               children={detailChildren}
-              onBack={handleDetailBack}
               onBreadcrumbPress={pushDetail}
               onChildPress={pushDetail}
-              onCoverPress={(uri) => {
-                setSelectedImageUri(uri);
-                setShowGalleryModal(true);
-              }}
-              onOpenGallery={() => setShowGalleryModal(true)}
               onGroupTagChange={(tag) => {
                 if (selectedSeries) setSeriesGroupTag(selectedSeries.id, tag);
               }}
@@ -2122,7 +2117,7 @@ export default function HomeScreen() {
             <Pressable style={styles.modalBackdrop} onPress={Keyboard.dismiss} />
             <View style={styles.modalContent}>
               <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Thêm tập đặc biệt</Text>
+                <Text style={styles.modalTitle}>Thêm phụ kiện, tập đặc biệt,...</Text>
                 <Pressable onPress={() => { setShowSpecialChapterModal(false); setSpecialChapterNames(''); }}>
                   <Ionicons name="close" size={26} color="#64748b" />
                 </Pressable>
