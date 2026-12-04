@@ -104,3 +104,16 @@ trường "dính" (`historyMode: 'none'`), KHÔNG phải dữ liệu nháp.
 ### Chưa làm (Lát 3)
 
 - Đồng bộ nhãn ↔ nhóm nháp (I–V): đổi nhãn vẫn chưa kéo theo nhóm nháp, và ngược lại.
+
+## Lát 4 — Lọc theo Nhóm (Bộ lọc)
+
+- Hàng "Nhóm" 5 nút 1–5 trong Bộ lọc, chọn nhiều; trạng thái lưu trong `selectedGroupMask`
+  (mặt nạ bit: bit (tag − 1) ứng với nhãn 1..5, giá trị 0..31; 0 = không lọc).
+- Nhiều nhóm chọn cùng lúc là **OR**; lọc Nhóm kết hợp **AND** với lọc tag hiện có.
+- Chỉ áp cho lưới chính (không đụng kết quả tìm kiếm, không đụng panel "Còn thiếu"/"Tất cả"
+  của Bộ lọc).
+- Chỉ trong phiên (useState), KHÔNG lưu bền, KHÔNG vào export/import/Sheets/settings.
+- Chỉ xét nhãn của CHÍNH bộ đó, KHÔNG kế thừa từ cha/con; bộ lớn tính theo nhãn của chính nó.
+- Nút ↺ Đặt lại xóa luôn mask nhóm (về 0).
+- Hàm thuần nằm trong `utils/groupFilterOps.ts`: `toggleGroupBit`, `hasGroupFilter`,
+  `maskToTags`, `matchesGroupMask`, `filterByGroupMask` (test ở scripts/test-groupfilter.ts).

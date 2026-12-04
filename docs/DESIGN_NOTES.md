@@ -89,6 +89,8 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   (hooks/useMangaData.ts:342-348; docs/GROUP_TAG.md:53-59).
 - Import Trộn: file có nhãn hợp lệ ghi đè, file thiếu giữ nhãn hiện có (GROUP_TAG.md:25).
 - Bộ lớn CŨNG có nhãn (GROUP_TAG.md:93-102).
+- Lọc theo Nhóm: hàng "Nhóm" 5 nút trong Bộ lọc, mặt nạ bit, OR giữa các nhóm, AND với
+  lọc tag; chỉ lưới chính, chỉ trong phiên (GROUP_TAG.md: Lát 4).
 
 ## 6. Quyết định đã chốt
 
@@ -114,7 +116,6 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
 
 ## 8. Việc kế tiếp (chỉ danh sách)
 
-- Hàng lọc "Nhóm" ở Bộ lọc.
 - Nháp ↔ nhãn (Lát 3).
 - Thu gọn trang nháp.
 

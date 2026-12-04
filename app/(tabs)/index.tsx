@@ -22,6 +22,7 @@ import { removeSpecialChapter, toggleChapterStatus, toggleSpecialChapterStatus }
 import { buildChaptersForTotal, countOwnedChaptersDropped, parseTotalInput } from '@/utils/seriesTotal';
 import { capMatches, findChapterMatches, normalizeQueryText, parseSearchQuery, REGULAR_SEARCH_CAP } from '@/utils/searchOps';
 import { DEFAULT_GROUP_TAG, GROUP_TAGS, getGroupTag, sameSeriesListIgnoringGroupTag } from '@/utils/groupTagOps';
+import { hasGroupFilter, maskToTags, matchesGroupMask, toggleGroupBit } from '@/utils/groupFilterOps';
 import {
   applyGroupDraft,
   computeCreateParentId,
@@ -111,6 +112,7 @@ export default function HomeScreen() {
   const [showFilterModal, setShowFilterModal] = useState(false);
 
   const [selectedFilterTags, setSelectedFilterTags] = useState<string[]>([]);
+  const [selectedGroupMask, setSelectedGroupMask] = useState(0);
   const [showMissingPanel, setShowMissingPanel] = useState(true);
   const [filterMatchMode, setFilterMatchMode] = useState<'any' | 'all'>('all');
 
@@ -207,8 +209,8 @@ export default function HomeScreen() {
     });
   }, [editingSeriesId, seriesList, formGroupId, formRemovedChildIds, formAddedChildIds]);
 
-  // "Đang lọc" = đang lọc theo tag. Tìm kiếm đi nhánh renderSearchResults riêng nên không tính ở đây.
-  const isFiltering = selectedFilterTags.length > 0 || tagFilter !== 'all';
+  // "Đang lọc" = đang lọc theo tag hoặc theo nhóm. Tìm kiếm đi nhánh renderSearchResults riêng nên không tính ở đây.
+  const isFiltering = selectedFilterTags.length > 0 || tagFilter !== 'all' || hasGroupFilter(selectedGroupMask);
 
   // Đường dẫn "thuộc X › Y" cho một bộ (bỏ chính nó); null nếu bộ ở gốc.
   const pathTextFor = (id: string): string | null =>
@@ -415,6 +417,11 @@ export default function HomeScreen() {
     setScreen('detail');
   };
 
+  // Bật/tắt bit nhãn Nhóm (1..5) cho Bộ lọc; dùng setState dạng hàm để tham chiếu ổn định.
+  const handleToggleGroup = useCallback((tag: number) => {
+    setSelectedGroupMask((prev) => toggleGroupBit(prev, tag));
+  }, []);
+
   // Đóng modal Bộ lọc (tham chiếu ổn định cho React.memo).
   const handleCloseFilterModal = useCallback(() => setShowFilterModal(false), []);
 
@@ -609,18 +616,26 @@ export default function HomeScreen() {
 
   const filteredSeries = useMemo(() => {
     const activeTags = selectedFilterTags.length > 0 ? selectedFilterTags : (tagFilter === 'all' ? [] : [tagFilter]);
+    const groupActive = hasGroupFilter(selectedGroupMask);
     return seriesList.filter((series) => {
+      // Điều kiện Nhóm (AND với lọc tag): chỉ xét nhãn của CHÍNH bộ, không kế thừa cha/con.
+      if (groupActive && !matchesGroupMask(series, selectedGroupMask)) return false;
+
       if (activeTags.length > 0) {
-        // Đang lọc theo tag: hiện phẳng bộ khớp; bộ chứa thuần không có tập/tag nên ẩn.
+        // Đang lọc theo tag: hiện phẳng bộ khớp; bộ chứa thuần không có tập/tag nên ẩn (giữ nguyên quy tắc cũ).
         if (series.isGroup === true) return false;
         const seriesTagsMatch = tagsMatch(series.tags, activeTags, filterMatchMode);
         const chapterTagsMatch = series.chapters.some((ch) => tagsMatch(ch.tags, activeTags, filterMatchMode));
         return seriesTagsMatch || chapterTagsMatch;
       }
+      if (groupActive) {
+        // Chỉ lọc nhóm: hiện phẳng bộ khớp nhãn (kể cả bộ lớn theo nhãn của chính nó).
+        return true;
+      }
       // Không lọc: chỉ hiện bộ cấp gốc.
       return !series.parentId;
     });
-  }, [seriesList, tagFilter, selectedFilterTags, filterMatchMode]);
+  }, [seriesList, tagFilter, selectedFilterTags, filterMatchMode, selectedGroupMask]);
 
   // Enhanced search results: matching series + matching special chapters + matching regular chapters (by number).
   const searchResults = useMemo(() => {
@@ -1639,7 +1654,7 @@ export default function HomeScreen() {
         <Pressable
           style={[
             styles.filterButton,
-            (selectedFilterTags.length > 0 || tagFilter !== 'all') && styles.filterButtonActive,
+            (selectedFilterTags.length > 0 || tagFilter !== 'all' || hasGroupFilter(selectedGroupMask)) && styles.filterButtonActive,
           ]}
           onPress={() => setShowFilterModal(true)}>
           <Ionicons name="filter" size={22} color="#6366f1" />
@@ -1647,7 +1662,7 @@ export default function HomeScreen() {
 
       </View>
 
-      {(selectedFilterTags.length > 0 || tagFilter !== 'all') && (
+      {(selectedFilterTags.length > 0 || tagFilter !== 'all' || hasGroupFilter(selectedGroupMask)) && (
         <View style={styles.activeFilters}>
           {selectedFilterTags.map((t) => (
             <View key={t} style={styles.filterChip}>
@@ -1657,6 +1672,11 @@ export default function HomeScreen() {
           {tagFilter !== 'all' && (
             <View style={styles.filterChip}>
               <Text style={styles.filterChipText}>{tagFilter}</Text>
+            </View>
+          )}
+          {hasGroupFilter(selectedGroupMask) && (
+            <View style={styles.filterChip}>
+              <Text style={styles.filterChipText}>Nhóm {maskToTags(selectedGroupMask).join(', ')}</Text>
             </View>
           )}
         </View>
@@ -2062,6 +2082,8 @@ export default function HomeScreen() {
         baseFontSize={baseFontSize}
         selectedFilterTags={selectedFilterTags}
         setSelectedFilterTags={setSelectedFilterTags}
+        selectedGroupMask={selectedGroupMask}
+        onToggleGroup={handleToggleGroup}
         showMissingPanel={showMissingPanel}
         setShowMissingPanel={setShowMissingPanel}
         filterMatchMode={filterMatchMode}
