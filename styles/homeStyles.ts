@@ -37,6 +37,12 @@ export const styles = StyleSheet.create({
   headerTitlePressable: {
     flex: 1,
   },
+  headerBackButton: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   headerTitleText: {
     fontSize: 20,
     fontWeight: '700',

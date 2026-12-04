@@ -6,6 +6,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChapterCell } from '@/components/MangaDetailModal';
 import { GRID_PADDING, SCREEN_WIDTH } from '@/constants/layout';
 import { FILTER_CARD_CHAPTER_GAP, styles } from '@/styles/homeStyles';
+import { maskToTags } from '@/utils/groupFilterOps';
+import { GROUP_TAGS } from '@/utils/groupTagOps';
 import { initialBoxCount, nextBoxCount } from '@/utils/progressiveOps';
 import { getChapterGridMetrics, getLongestLabelLen } from '@/utils/sizeOps';
 import type { AttributeGroup, MangaSeries } from '@/types';
@@ -46,6 +48,8 @@ interface FilterModalProps {
   chapterSize: number;
   selectedFilterTags: string[];
   setSelectedFilterTags: React.Dispatch<React.SetStateAction<string[]>>;
+  selectedGroupMask: number;
+  onToggleGroup: (tag: number) => void;
   showMissingPanel: boolean;
   setShowMissingPanel: React.Dispatch<React.SetStateAction<boolean>>;
   filterMatchMode: 'any' | 'all';
@@ -92,6 +96,8 @@ function FilterModal({
   chapterSize,
   selectedFilterTags,
   setSelectedFilterTags,
+  selectedGroupMask,
+  onToggleGroup,
   showMissingPanel,
   setShowMissingPanel,
   filterMatchMode,
@@ -112,6 +118,9 @@ function FilterModal({
   const [newGroupNameInput, setNewGroupNameInput] = useState('');
   const [addGroupError, setAddGroupError] = useState('');
   const [selectingTagForGroupId, setSelectingTagForGroupId] = useState<string | null>(null);
+
+  // Nhãn nhóm đang chọn (từ mask) để hiển thị trạng thái nút và xóa khi Đặt lại.
+  const selectedGroupTags = maskToTags(selectedGroupMask);
 
   // Số hộp đã hiển thị của panel đang bật (dựng lũy tiến để tránh lag khi mở Bộ lọc).
   const [visibleBoxCount, setVisibleBoxCount] = useState(0);
@@ -313,6 +322,7 @@ function FilterModal({
                 setTagFilter('all');
                 setShowMissingPanel(true);
                 setFilterMatchMode('all');
+                selectedGroupTags.forEach((tag) => onToggleGroup(tag));
               }}>
               <Ionicons name="refresh" size={18} color="#64748b" />
             </Pressable>
@@ -327,6 +337,22 @@ function FilterModal({
               }}>
               <Ionicons name="add" size={18} color="#64748b" />
             </Pressable>
+          </View>
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+            <Text style={{ fontSize: 14, color: '#475569', fontWeight: '600' }}>Nhóm</Text>
+            {GROUP_TAGS.map((tag) => {
+              const selected = selectedGroupTags.includes(tag);
+              return (
+                <Pressable
+                  key={tag}
+                  style={[styles.filterOption, selected && styles.filterOptionActive, { flex: 1, paddingHorizontal: 12 }]}
+                  accessibilityLabel={`Nhóm ${tag}`}
+                  onPress={() => onToggleGroup(tag)}>
+                  <Text style={[styles.filterOptionText, selected && styles.filterOptionTextActive]}>{tag}</Text>
+                </Pressable>
+              );
+            })}
           </View>
 
           {/* Render Attribute Groups Buttons / Expanded Boxes */}
