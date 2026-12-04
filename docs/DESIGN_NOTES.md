@@ -9,6 +9,8 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   chốt/đã đổi để đối chiếu nhanh khi sửa mã.
 - Kiểm toàn bộ: `npm run verify` — chạy `tsx scripts/verify.ts` (gõ type + chạy mọi
   `scripts/test-*.ts` + `git grep -n TEMP-` + `git status --short`).
+- Bước git grep TEMP- của `npm run verify` loại trừ hai file `scripts/verify.ts` và
+  `docs/DESIGN_NOTES.md` vì chính chúng nhắc chữ đó; file mới tự khớp thì bổ sung danh sách loại trừ.
 - Quy ước test: chỉ file khớp mẫu `scripts/test-*.ts` mới là script test được verify tự
   chạy. `scripts/verify.ts` và `scripts/make-history-fixture.ts` không khớp mẫu nên không chạy.
 
@@ -60,6 +62,11 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   bộ; cha-con luôn cùng nhóm (`seriesComponent` + `assignSeriesToGroup`, :519-557).
   "Áp dụng tất cả" nhiều nhóm = một mục lịch sử gộp (`exitDraftApply`, useMangaData.ts:360-366);
   "Áp dụng nhóm này" nháp vẫn bật, mục lịch sử có tên nhóm (`applyDraftGroup`, :524-544).
+- `revertSeriesInfo` chỉ hoàn nguyên thông tin cấp bộ (name/tags/totalChapters/parentId/isGroup),
+  không đụng chapters (utils/draftOps.ts:740-748, :810-816); "Xóa nháp" (revertAll) và
+  "Bỏ cả bộ" (revertSeries) khôi phục đủ tập; "Bỏ" riêng mục thông tin bộ khi đã đổi
+  total về 0 để lại trạng thái trung gian totalChapters=N, chapters=[] (đúng thiết kế,
+  vẫn khôi phục được bằng cách bỏ tiếp các mục tập hoặc Bỏ cả bộ).
 
 ## 4. Cỡ hiển thị
 

@@ -6,7 +6,8 @@
 //   1. npx tsc --noEmit  (in tối đa 30 dòng lỗi đầu)
 //   2. Chạy lần lượt mọi scripts/test-*.ts (sắp theo tên) bằng npx tsx;
 //      verify.ts và make-history-fixture.ts không khớp mẫu test-*.ts nên không chạy.
-//   3. git grep -n TEMP-  (rỗng = tốt; thoát 1 khi không khớp => không phải lỗi)
+//   3. git grep -n TEMP-  (rỗng = tốt; thoát 1 khi không khớp => không phải lỗi; loại trừ
+//      scripts/verify.ts và docs/DESIGN_NOTES.md vì chính chúng nhắc chữ đó)
 //   4. git status --short  (in nguyên văn, chỉ đọc)
 //   5. Bảng tổng kết (nhãn thuần ASCII) và thoát mã 1 nếu có bước thất bại.
 //
@@ -131,7 +132,7 @@ function main(): void {
   // ---- 3. git grep TEMP- ----
   console.log('');
   console.log('== 3. git grep -n TEMP- ==');
-  const grep = runCommand('git', ['grep', '-n', 'TEMP-']);
+  const grep = runCommand('git', ['grep', '-n', 'TEMP-', '--', ':(exclude)scripts/verify.ts', ':(exclude)docs/DESIGN_NOTES.md']);
   const tempFound = grep.status === 0;
   if (tempFound) {
     overallFailed = true;

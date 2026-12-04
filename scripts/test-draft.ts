@@ -1273,11 +1273,16 @@ const ztInfo = revertSeriesInfo([ztAfter], [ztOp], 'zt');
 const ztReverted = ztInfo.list.find((s) => s.id === 'zt');
 assert(ztReverted?.totalChapters === 5, 'nháp 0 tập: hoàn nguyên info => totalChapters về 5');
 assert(
-  (ztReverted?.chapters ?? []).length === 5 &&
-    (ztReverted?.chapters ?? []).filter((c) => c.status === 'owned').length === 3,
-  'nháp 0 tập: hoàn nguyên info => chapters khôi phục 5 tập (3 tập đã có)',
+  (ztReverted?.chapters ?? []).length === 0,
+  'nháp 0 tập: hoàn nguyên info => không đụng chapters',
 );
-
+const ztFull = revertSeries([ztAfter], [ztOp], 'zt');
+const ztFullReverted = ztFull.list.find((s) => s.id === 'zt');
+assert(
+  (ztFullReverted?.chapters ?? []).length === 5 &&
+    (ztFullReverted?.chapters ?? []).filter((c) => c.status === 'owned').length === 3,
+  'nháp 0 tập: hoàn nguyên cả bộ => chapters khôi phục 5 tập (3 tập đã có)',
+);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);
