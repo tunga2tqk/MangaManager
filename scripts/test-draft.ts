@@ -21,6 +21,7 @@ import {
   EMPTY_DRAFT_GROUPS,
   getDraftOps,
   getGroupLabel,
+  getTagMovesForGroupMerge,
   getTagMovesForGroupMove,
   groupDraftItemsBySeries,
   groupIdForTag,
@@ -1454,6 +1455,38 @@ const mvRes = getTagMovesForGroupMove(mvList, [mvOp], mvG, 'mv-1', 'g2');
 assert(mvRes.length === 1 && mvRes[0].seriesId === 'mv-2' && mvRes[0].tag === 2, 'getTagMovesForGroupMove: bộ đã đúng nhãn bị bỏ, còn lại đổi về n');
 assert(getTagMovesForGroupMove(mvList, [mvOp], mvG, 'mv-1', 'g6').length === 0, 'getTagMovesForGroupMove: nhóm đích không hợp lệ → []');
 assert(getTagMovesForGroupMove(mvList, [mvOp], EMPTY_DRAFT_GROUPS, 'mv-1', 'g2').length === 0, 'getTagMovesForGroupMove: mode none → []');
+
+const mgBase = [
+  makeSeries({ id: 'mg-a', totalChapters: 1, chapters: [ch(1)], groupTag: 1 }),
+  makeSeries({ id: 'mg-b', totalChapters: 1, chapters: [ch(1)], groupTag: 2 }),
+  makeSeries({ id: 'mg-c', totalChapters: 1, chapters: [ch(1)], groupTag: 5 }),
+  makeSeries({ id: 'mg-d', totalChapters: 1, chapters: [ch(1)], groupTag: 2 }),
+];
+const mgList = [
+  makeSeries({ id: 'mg-a', totalChapters: 1, chapters: [ch(1, 'owned')], groupTag: 1 }),
+  makeSeries({ id: 'mg-b', totalChapters: 1, chapters: [ch(1, 'owned')], groupTag: 2 }),
+  makeSeries({ id: 'mg-c', totalChapters: 1, chapters: [ch(1, 'owned')], groupTag: 5 }),
+  makeSeries({ id: 'mg-d', totalChapters: 1, chapters: [ch(1, 'owned')], groupTag: 2 }),
+];
+const mgOp = opBetween('mg-op', 'đổi', mgBase, mgList, 'deferred');
+const mgG: DraftGroupsState = {
+  mode: 'groups',
+  groups: [{ id: 'g1' }, { id: 'g2' }, { id: 'g5' }],
+  seriesToGroup: { 'mg-a': 'g1', 'mg-b': 'g1', 'mg-c': 'g1', 'mg-d': 'g2' },
+  activeGroupId: 'g1',
+};
+const mgRes = getTagMovesForGroupMerge(mgList, [mgOp], mgG, 'g1', 'g2');
+assert(
+  mgRes.length === 2 && mgRes[0].seriesId === 'mg-a' && mgRes[0].tag === 2 && mgRes[1].seriesId === 'mg-c' && mgRes[1].tag === 2,
+  'getTagMovesForGroupMerge: gộp bình thường, bộ nhãn khác vào fromId đổi về nhãn intoId',
+);
+assert(
+  !mgRes.some((m) => m.seriesId === 'mg-b') && !mgRes.some((m) => m.seriesId === 'mg-d'),
+  'getTagMovesForGroupMerge: bộ đã đúng nhãn / không thuộc fromId bị bỏ',
+);
+assert(getTagMovesForGroupMerge(mgList, [mgOp], mgG, 'gX', 'g2').length === 0, 'getTagMovesForGroupMerge: id không hợp lệ → []');
+assert(getTagMovesForGroupMerge(mgList, [mgOp], mgG, 'g1', 'g1').length === 0, 'getTagMovesForGroupMerge: fromId = intoId → []');
+assert(getTagMovesForGroupMerge(mgList, [mgOp], EMPTY_DRAFT_GROUPS, 'g1', 'g2').length === 0, 'getTagMovesForGroupMerge: mode none → []');
 
 const rlSort = relabelGroups({ mode: 'groups', groups: [{ id: 'g3' }, { id: 'g1' }, { id: 'NOPE' }], seriesToGroup: { x: 'g3', y: 'NOPE' }, activeGroupId: 'g3' });
 assert(

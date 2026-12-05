@@ -770,6 +770,40 @@ export function getTagMovesForGroupMove(
   return result;
 }
 
+/**
+ * Danh sách thay đổi nhãn thật cần làm khi GỘP nhóm fromId vào intoId: mỗi bộ đang
+ * thuộc fromId (theo seriesToGroup) còn trong list hiện tại mà nhãn hiện tại (thiếu
+ * ≡ 1) khác n = nhãn của intoId thì trả { seriesId, tag: n }. Không đổi state,
+ * không trùng seriesId. Chỉ chạy khi mode 'groups', cả hai id hợp lệ + có trong
+ * g.groups + khác nhau; ngược lại mảng rỗng.
+ */
+export function getTagMovesForGroupMerge(
+  list: MangaSeries[],
+  _ops: PendingOp[],
+  g: DraftGroupsState,
+  fromId: string,
+  intoId: string,
+): Array<{ seriesId: string; tag: GroupTag }> {
+  if (g.mode !== 'groups') return [];
+  if (fromId === intoId) return [];
+  const n = groupTagOfId(intoId);
+  if (n === null) return [];
+  if (!g.groups.some((x) => x.id === fromId)) return [];
+  if (!g.groups.some((x) => x.id === intoId)) return [];
+  const result: Array<{ seriesId: string; tag: GroupTag }> = [];
+  const seen = new Set<string>();
+  for (const [seriesId, gid] of Object.entries(g.seriesToGroup)) {
+    if (gid !== fromId) continue;
+    if (seen.has(seriesId)) continue;
+    seen.add(seriesId);
+    const cur = list.find((s) => s.id === seriesId);
+    if (!cur) continue;
+    if (getGroupTag(cur) === n) continue;
+    result.push({ seriesId, tag: n });
+  }
+  return result;
+}
+
 export function validateGroups(
   list: MangaSeries[],
   ops: PendingOp[],
