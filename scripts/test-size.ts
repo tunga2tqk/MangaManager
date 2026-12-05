@@ -10,6 +10,7 @@ import {
   getChapterGridMetrics,
   getLongestLabelLen,
   getSpecialChapterScale,
+  getSeriesCardMetrics,
 } from '../utils/sizeOps';
 
 let passed = 0;
@@ -284,6 +285,117 @@ assert(
 {
   const a = getChapterGridMetrics(5, 328, 4, 1);
   assert(a.columns === 10 && a.cellWidth === 29 && a.fontSize === 10, 'getChapterGridMetrics: mức 5, 360, nhãn 1, gap 4 → {10, 29, 10}');
+}
+
+// 13. getSeriesCardMetrics
+
+// 13a. Hồi quy mức 5: khớp công thức cũ (viết lại inline).
+{
+  const SW = 393;
+  const PAD = 16;
+  const GAP = 10;
+  const cols = getSeriesColumns(5);
+  const oldCardWidth = Math.floor((SW - PAD * 2 - GAP * (cols - 1)) / cols);
+  const oldCardPadding = Math.max(6, Math.round(oldCardWidth * 0.1));
+  const oldCover = Math.max(24, oldCardWidth - oldCardPadding * 2 - 2);
+  const oldName = getFontSizeForLevel(5) + 5;
+  const m = getSeriesCardMetrics(5, SW, PAD, GAP);
+  assert(
+    m.columns === cols &&
+      m.cardWidth === oldCardWidth &&
+      m.cardPadding === oldCardPadding &&
+      m.coverSize === oldCover &&
+      m.nameFontSize === oldName,
+    'getSeriesCardMetrics: mức 5 khớp công thức cũ (cardWidth/cardPadding/coverSize/nameFontSize)',
+  );
+}
+
+// 13b. Số cột mức 1→10.
+for (let i = 1; i <= 10; i += 1) {
+  assert(
+    getSeriesCardMetrics(i, 393, 16, 10).columns === SERIES_COLUMNS_EXPECTED[i - 1],
+    `getSeriesCardMetrics: mức ${i} → ${SERIES_COLUMNS_EXPECTED[i - 1]} cột`,
+  );
+}
+
+// 13c. Bất biến columns*cardWidth + gap*(columns-1) ≤ screenWidth − 2*padding (mức 1→10 × 3 màn).
+{
+  const widths = [320, 360, 411];
+  let ok = true;
+  for (let level = 1; level <= 10; level += 1) {
+    for (const w of widths) {
+      const m = getSeriesCardMetrics(level, w, 16, 10);
+      if (m.columns * m.cardWidth + 10 * (m.columns - 1) > w - 16 * 2) ok = false;
+    }
+  }
+  assert(ok, 'getSeriesCardMetrics: bất biến ≤ màn − 2*padding (mức 1→10 × 320/360/411)');
+}
+
+// 13d. cardWidth không giảm khi mức tăng (cột giảm) — tức không tăng khi cột tăng.
+{
+  let ok = true;
+  const SW = 411;
+  let prev = -1;
+  for (let level = 1; level <= 10; level += 1) {
+    const w = getSeriesCardMetrics(level, SW, 16, 10).cardWidth;
+    if (w < prev) ok = false;
+    prev = w;
+  }
+  assert(ok, 'getSeriesCardMetrics: cardWidth không giảm khi mức tăng (cột giảm) — màn 411');
+}
+
+// 13e. nameFontSize không giảm theo mức; metaFontSize = max(8, round(name*11/15)).
+{
+  let ok = true;
+  let prevName = 0;
+  for (let level = 1; level <= 10; level += 1) {
+    const m = getSeriesCardMetrics(level, 393, 16, 10);
+    if (m.nameFontSize < prevName) ok = false;
+    prevName = m.nameFontSize;
+    if (m.metaFontSize !== Math.max(8, Math.round((m.nameFontSize * 11) / 15))) ok = false;
+  }
+  assert(ok, 'getSeriesCardMetrics: nameFontSize không giảm & metaFontSize = max(8, round(name*11/15)) (mức 1→10)');
+}
+
+// 13f. Giới hạn dưới meta/path/barHeight; mức 5 barHeight = 6.
+{
+  let ok = true;
+  for (let level = 1; level <= 10; level += 1) {
+    const m = getSeriesCardMetrics(level, 393, 16, 10);
+    if (m.metaFontSize < 8 || m.pathFontSize < 8 || m.barHeight < 3) ok = false;
+  }
+  assert(ok, 'getSeriesCardMetrics: meta/path ≥ 8 & barHeight ≥ 3 (mức 1→10)');
+}
+assert(getSeriesCardMetrics(5, 393, 16, 10).barHeight === 6, 'getSeriesCardMetrics: mức 5 barHeight = 6');
+
+// 13g. Level rác → kẹp đúng như clampLevel.
+assert(getSeriesCardMetrics(NaN, 393, 16, 10).columns === getSeriesColumns(5), 'getSeriesCardMetrics: level NaN → 5');
+assert(getSeriesCardMetrics(Infinity, 393, 16, 10).columns === getSeriesColumns(5), 'getSeriesCardMetrics: level Infinity → 5');
+assert(getSeriesCardMetrics(-3, 393, 16, 10).columns === getSeriesColumns(1), 'getSeriesCardMetrics: level -3 → 1');
+assert(getSeriesCardMetrics(0, 393, 16, 10).columns === getSeriesColumns(1), 'getSeriesCardMetrics: level 0 → 1');
+assert(getSeriesCardMetrics(99, 393, 16, 10).columns === getSeriesColumns(10), 'getSeriesCardMetrics: level 99 → 10');
+assert(getSeriesCardMetrics(5.6, 393, 16, 10).columns === getSeriesColumns(6), 'getSeriesCardMetrics: level 5.6 → 6');
+
+// 13h. screenWidth rất nhỏ / NaN / âm → kết quả hữu hạn, cardWidth ≥ 0, cover ≥ 24, padding ≥ 6.
+{
+  const bad = [0, 50, NaN, -1];
+  let ok = true;
+  for (const w of bad) {
+    const m = getSeriesCardMetrics(5, w, 16, 10);
+    if (!Number.isFinite(m.cardWidth) || m.cardWidth < 0) ok = false;
+    if (m.coverSize < 24 || m.cardPadding < 6) ok = false;
+  }
+  assert(ok, 'getSeriesCardMetrics: screenWidth 0/50/NaN/âm → cardWidth hữu hạn ≥ 0, cover ≥ 24, padding ≥ 6');
+}
+
+// 13i. nameLineHeight ≥ nameFontSize.
+{
+  let ok = true;
+  for (let level = 1; level <= 10; level += 1) {
+    const m = getSeriesCardMetrics(level, 393, 16, 10);
+    if (m.nameLineHeight < m.nameFontSize) ok = false;
+  }
+  assert(ok, 'getSeriesCardMetrics: nameLineHeight ≥ nameFontSize (mức 1→10)');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
