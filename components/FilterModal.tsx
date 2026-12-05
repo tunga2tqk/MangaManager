@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChapterCell } from '@/components/MangaDetailModal';
 import { GRID_PADDING, SCREEN_WIDTH } from '@/constants/layout';
 import { FILTER_CARD_CHAPTER_GAP, styles } from '@/styles/homeStyles';
-import { maskToTags } from '@/utils/groupFilterOps';
+import { hasGroupFilter, maskToTags, matchesGroupMask } from '@/utils/groupFilterOps';
 import { GROUP_TAGS } from '@/utils/groupTagOps';
 import { initialBoxCount, nextBoxCount } from '@/utils/progressiveOps';
 import { getChapterGridMetrics, getLongestLabelLen } from '@/utils/sizeOps';
@@ -146,6 +146,7 @@ function FilterModal({
     const rows: PanelRow[] = [];
     if (showMissingPanel) {
       seriesList.forEach((series) => {
+        if (!matchesGroupMask(series, selectedGroupMask)) return;
         if (series.isGroup === true) return;
         const missing = series.chapters.filter((c) => c.status === 'missing');
         if (missing.length === 0) return;
@@ -170,6 +171,7 @@ function FilterModal({
       });
     } else {
       seriesList.forEach((series) => {
+        if (!matchesGroupMask(series, selectedGroupMask)) return;
         if (series.isGroup === true) return;
         const chaptersToShow = selectedFilterTags.length > 0
           ? (tagsMatch(series.tags, selectedFilterTags, filterMatchMode)
@@ -185,7 +187,7 @@ function FilterModal({
       });
     }
     return rows;
-  }, [visible, showMissingPanel, seriesList, selectedFilterTags, filterMatchMode, tagsMatch, chapterSize]);
+  }, [visible, showMissingPanel, seriesList, selectedFilterTags, selectedGroupMask, filterMatchMode, tagsMatch, chapterSize]);
 
   const cellCounts = useMemo(() => visiblePanelRows.map((row) => row.chapters.length), [visiblePanelRows]);
   const cellCountsRef = useRef<number[]>(cellCounts);
@@ -601,7 +603,14 @@ function FilterModal({
             <View style={{ marginTop: 12 }}>
               <View style={{ marginTop: 8 }}>
                 {visiblePanelRows.length === 0 ? (
-                  <Text style={styles.emptySubtitle}>Không có bộ truyện thiếu theo bộ lọc</Text>
+                  <View>
+                    <Text style={styles.emptySubtitle}>Không có bộ truyện thiếu theo bộ lọc</Text>
+                    {hasGroupFilter(selectedGroupMask) && (
+                      <Text style={styles.emptySubtitle}>
+                        Đang lọc Nhóm {maskToTags(selectedGroupMask).join(', ')}
+                      </Text>
+                    )}
+                  </View>
                 ) : (
                   visiblePanelRows.slice(0, visibleBoxCount).map(renderPanelCard)
                 )}
@@ -611,7 +620,14 @@ function FilterModal({
             <View style={{ marginTop: 12 }}>
               <View style={{ marginTop: 8 }}>
                 {visiblePanelRows.length === 0 ? (
-                  <Text style={styles.emptySubtitle}>Không có chương theo bộ lọc</Text>
+                  <View>
+                    <Text style={styles.emptySubtitle}>Không có chương theo bộ lọc</Text>
+                    {hasGroupFilter(selectedGroupMask) && (
+                      <Text style={styles.emptySubtitle}>
+                        Đang lọc Nhóm {maskToTags(selectedGroupMask).join(', ')}
+                      </Text>
+                    )}
+                  </View>
                 ) : (
                   visiblePanelRows.slice(0, visibleBoxCount).map(renderPanelCard)
                 )}
