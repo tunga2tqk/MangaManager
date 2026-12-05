@@ -76,6 +76,8 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   seriesList).
 - `utils/sizeOps.ts`: `getSeriesColumns` (:24), `getChapterGridMetrics` (:105) dùng chung
   ở `components/MangaDetailModal.tsx:193` và `components/FilterModal.tsx:125`.
+- `getSeriesCardMetrics` (utils/sizeOps.ts) là nguồn kích thước thẻ bộ truyện dùng chung
+  cho lưới chính và thẻ kết quả tìm kiếm (app/(tabs)/index.tsx).
 - Bộ lọc mở mượt: dựng lũy tiến theo ngân sách ô (`utils/progressiveOps.ts`:
   `countBoxesForBudget`/`initialBoxCount`/`nextBoxCount`); `FilterModal` bọc
   `memo(FilterModal)` với props ổn định (components/FilterModal.tsx:727).

@@ -134,3 +134,52 @@ export function getLongestLabelLen(numbers: number[]): number {
 export function getSpecialChapterScale(level: number): number {
   return 0.6 + 0.08 * clampLevel(level);
 }
+
+/**
+ * Tổng hợp kích thước thẻ bộ truyện, dùng chung cho lưới chính và thẻ kết quả tìm kiếm.
+ * Không import react-native. Các trường cardWidth/cardPadding/coverSize/nameFontSize
+ * trùng đúng công thức cũ ở app/(tabs)/index.tsx; phần còn lại là các trường co giãn
+ * cho thẻ tìm kiếm.
+ */
+export function getSeriesCardMetrics(
+  level: number,
+  screenWidth: number,
+  gridPadding: number,
+  gridGap: number,
+): {
+  columns: number;
+  cardWidth: number;
+  cardPadding: number;
+  coverSize: number;
+  nameFontSize: number;
+  nameLineHeight: number;
+  metaFontSize: number;
+  pathFontSize: number;
+  barHeight: number;
+} {
+  const lvl = clampLevel(level);
+  const columns = getSeriesColumns(lvl);
+  // Đầu vào NaN/âm → coi là 0 để cardWidth không bao giờ NaN/âm.
+  const width = Number.isFinite(screenWidth) && screenWidth > 0 ? screenWidth : 0;
+  const padding = Number.isFinite(gridPadding) && gridPadding > 0 ? gridPadding : 0;
+  const gap = Number.isFinite(gridGap) && gridGap > 0 ? gridGap : 0;
+  const cardWidth = Math.max(0, Math.floor((width - padding * 2 - gap * (columns - 1)) / columns));
+  const cardPadding = Math.max(6, Math.round(cardWidth * 0.1));
+  const coverSize = Math.max(24, cardWidth - cardPadding * 2 - 2);
+  const nameFontSize = getFontSizeForLevel(lvl) + 5;
+  const nameLineHeight = Math.round(nameFontSize * 1.25);
+  const metaFontSize = Math.max(8, Math.round((nameFontSize * 11) / 15));
+  const pathFontSize = Math.max(8, metaFontSize - 1);
+  const barHeight = Math.max(3, Math.round((6 * lvl) / 5));
+  return {
+    columns,
+    cardWidth,
+    cardPadding,
+    coverSize,
+    nameFontSize,
+    nameLineHeight,
+    metaFontSize,
+    pathFontSize,
+    barHeight,
+  };
+}

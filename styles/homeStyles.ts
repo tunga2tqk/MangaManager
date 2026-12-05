@@ -1,5 +1,5 @@
 import { StyleSheet } from 'react-native';
-import { CELL_SIZE, GRID_GAP, GRID_PADDING, SERIES_COVER_SIZE } from '@/constants/layout';
+import { GRID_GAP, GRID_PADDING } from '@/constants/layout';
 
 /** Màu viền vàng đánh dấu các mục bị thao tác "chờ chốt" (deferred) chạm tới. */
 export const PENDING_GOLD = '#f59e0b';
@@ -642,10 +642,8 @@ export const styles = StyleSheet.create({
     marginBottom: 16,
   },
   searchSeriesCard: {
-    width: CELL_SIZE,
     backgroundColor: '#fff',
     borderRadius: 12,
-    padding: 10,
     borderWidth: 1,
     borderColor: '#e2e8f0',
     shadowColor: '#000',
@@ -655,25 +653,18 @@ export const styles = StyleSheet.create({
     elevation: 2,
   },
   searchSeriesIconWrap: {
-    width: SERIES_COVER_SIZE,
-    height: SERIES_COVER_SIZE,
     alignSelf: 'center',
-    borderRadius: 8,
     backgroundColor: '#eef2ff',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
     overflow: 'hidden',
   },
   searchSeriesName: {
-    fontSize: 13,
     fontWeight: '700',
     color: '#1e293b',
     marginBottom: 4,
-    minHeight: 34,
   },
   searchSeriesMeta: {
-    fontSize: 12,
     color: '#64748b',
     fontWeight: '600',
     marginBottom: 8,

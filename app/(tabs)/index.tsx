@@ -5,14 +5,10 @@ import SeriesPickerModal from '@/components/SeriesPickerModal';
 import ImageCropper from '@/components/ImageCropper';
 import DraftPanel from '@/components/DraftPanel';
 import {
-  CELL_SIZE,
   GRID_GAP,
   GRID_PADDING,
-  SERIES_COVER_MAX_SIZE,
-  SERIES_COVER_SIZE,
-  getCellWidth,
+  SCREEN_WIDTH,
   getFontSizeForLevel,
-  getGridColumns,
   getInfoLevel,
 } from '@/constants/layout';
 import { useAppData } from '@/contexts/AppDataContext';
@@ -21,6 +17,7 @@ import { tagsMatch } from '@/utils/tags';
 import { removeSpecialChapter, toggleChapterStatus, toggleSpecialChapterStatus } from '@/utils/chapterOps';
 import { buildChaptersForTotal, countOwnedChaptersDropped, parseTotalInput } from '@/utils/seriesTotal';
 import { capMatches, findChapterMatches, normalizeQueryText, parseSearchQuery, REGULAR_SEARCH_CAP } from '@/utils/searchOps';
+import { getSeriesCardMetrics } from '@/utils/sizeOps';
 import { DEFAULT_GROUP_TAG, GROUP_TAGS, getGroupTag, sameSeriesListIgnoringGroupTag } from '@/utils/groupTagOps';
 import { hasGroupFilter, maskToTags, matchesGroupMask, toggleGroupBit } from '@/utils/groupFilterOps';
 import {
@@ -158,16 +155,20 @@ export default function HomeScreen() {
   const [createParentId, setCreateParentId] = useState<string | null>(null);
   const [createRelation, setCreateRelation] = useState<'child' | 'sibling' | 'root' | null>(null);
 
-  // Kích thước icon động dựa trên seriesSize (1-10)
-  // seriesSize = 5 là kích thước mặc định (100%)
-  const sizeScale = seriesSize / 5;
-  const dynamicSeriesCoverSize = Math.min(SERIES_COVER_SIZE * sizeScale, SERIES_COVER_MAX_SIZE);
-  const cardWidth = getCellWidth(getGridColumns(seriesSize));
-  const cardPadding = Math.max(6, Math.round(cardWidth * 0.1));
-  const seriesCoverSize = Math.max(24, cardWidth - cardPadding * 2 - 2);
+  // Kích thước thẻ bộ truyện (dùng chung cho lưới chính và thẻ kết quả tìm kiếm).
+  const metrics = getSeriesCardMetrics(seriesSize, SCREEN_WIDTH, GRID_PADDING, GRID_GAP);
+  const {
+    cardWidth,
+    cardPadding,
+    coverSize: seriesCoverSize,
+    nameFontSize,
+    nameLineHeight,
+    metaFontSize,
+    pathFontSize,
+    barHeight,
+  } = metrics;
   const infoLevel = getInfoLevel(seriesSize);
   const baseFontSize = getFontSizeForLevel(seriesSize);
-  const nameFontSize = baseFontSize + 5;
 
   // Số con trực tiếp của mỗi bộ (để hiển thị "N bộ nhỏ" mà không gọi getChildren cho từng thẻ).
   const childCounts = useMemo(() => {
@@ -1448,25 +1449,53 @@ export default function HomeScreen() {
                 if (hasChildren) metaParts.push(`${childCounts[item.id] ?? 0} bộ nhỏ`);
                 if (hasOwnChapters) metaParts.push(`${owned}/${total} tập`);
                 return (
-                  <Pressable key={item.id} style={styles.searchSeriesCard} onPress={() => openSeriesOrGroup(item.id)}>
-                    <View style={[styles.searchSeriesIconWrap, { width: dynamicSeriesCoverSize, height: dynamicSeriesCoverSize }]}>
+                  <Pressable
+                    key={item.id}
+                    style={[styles.searchSeriesCard, { width: cardWidth, padding: cardPadding }]}
+                    onPress={() => openSeriesOrGroup(item.id)}>
+                    <View
+                      style={[
+                        styles.searchSeriesIconWrap,
+                        {
+                          width: seriesCoverSize,
+                          height: seriesCoverSize,
+                          borderRadius: Math.max(6, Math.round(cardPadding * 0.8)),
+                          marginBottom: cardPadding,
+                        },
+                      ]}>
                       {item.coverImageUri ? (
                         <Image source={{ uri: item.coverImageUri }} style={styles.seriesCoverImage} />
                       ) : (
-                        <Ionicons name={item.isGroup === true || hasChildren ? 'folder' : 'library'} size={Math.round(24 * sizeScale)} color="#6366f1" />
+                        <Ionicons
+                          name={item.isGroup === true || hasChildren ? 'folder' : 'library'}
+                          size={Math.round(seriesCoverSize * 0.5)}
+                          color="#6366f1"
+                        />
                       )}
                     </View>
-                    <Text style={[styles.searchSeriesName, { fontSize: baseFontSize }]} numberOfLines={2}>{item.name}</Text>
+                    <Text
+                      style={[
+                        styles.searchSeriesName,
+                        { fontSize: nameFontSize, lineHeight: nameLineHeight, minHeight: nameLineHeight * 2 },
+                      ]}
+                      numberOfLines={2}>
+                      {item.name}
+                    </Text>
                     {pathText ? (
-                      <Text style={styles.searchSeriesPath} numberOfLines={1}>{pathText}</Text>
+                      <Text style={[styles.searchSeriesPath, { fontSize: pathFontSize }]} numberOfLines={1}>{pathText}</Text>
                     ) : null}
-                    <Text style={styles.searchSeriesMeta}>
+                    <Text
+                      style={[styles.searchSeriesMeta, { fontSize: metaFontSize }]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.7}>
                       {metaParts.join(' · ')}
                     </Text>
                     {hasOwnChapters ? (
                       <View
                         style={[
                           styles.seriesStatusBar,
+                          { height: barHeight },
                           status === 'completed' && { backgroundColor: STATUS_COLORS.owned },
                           status === 'collecting' && { backgroundColor: '#f59e0b' },
                           status === 'none' && { backgroundColor: STATUS_COLORS.missing },
