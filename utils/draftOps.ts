@@ -1,5 +1,5 @@
-import type { Chapter, ChapterStatus, MangaSeries, SpecialChapter } from '@/types';
-import { parseGroupTag } from '@/utils/groupTagOps';
+import type { Chapter, ChapterStatus, GroupTag, MangaSeries, SpecialChapter } from '@/types';
+import { DEFAULT_GROUP_TAG, getGroupTag, parseGroupTag } from '@/utils/groupTagOps';
 import {
   applyInverseChanges,
   changedChapterNumbers,
@@ -40,7 +40,7 @@ export interface DraftGroup {
 
 export interface DraftGroupsState {
   mode: 'none' | 'groups'; // none = không chia nhóm
-  groups: DraftGroup[]; // thứ tự = nhãn I..V; KHÔNG lưu seriesIds ở đây
+  groups: DraftGroup[]; // id cố định g1..g5 ≙ nhãn 1..5 (I..V), sắp theo nhãn tăng dần; KHÔNG lưu seriesIds ở đây
   seriesToGroup: Record<string, string>; // NGUỒN CHÂN LÝ DUY NHẤT: seriesId -> groupId
   activeGroupId: string | null;
 }
@@ -429,36 +429,67 @@ export function groupDraftItemsBySeries(
 
 // ---------- 2. Nhóm ----------
 
-export function getGroupLabel(g: DraftGroupsState, groupId: string): string | null {
-  const idx = g.groups.findIndex((x) => x.id === groupId);
-  return idx >= 0 && idx < ROMAN.length ? ROMAN[idx] : null;
+/** id nhóm cố định ≙ nhãn: 'g' + tag (tag 1..5 → g1..g5). */
+export function groupIdForTag(tag: number): string {
+  return 'g' + tag;
 }
 
-/** Sinh id nhóm mới ổn định (g1, g2, …), không trùng id nhóm hiện có. */
+/** Khớp CHÍNH XÁC /^g[1-5]$/ thì trả nhãn (1..5), ngược lại null. */
+export function groupTagOfId(id: string): GroupTag | null {
+  const m = /^g([1-5])$/.exec(id);
+  if (!m) return null;
+  return Number(m[1]) as GroupTag;
+}
+
+/** Sắp nhóm theo nhãn tăng dần (id không hợp lệ coi như 0, đứng trước). */
+function sortGroupsByTag(groups: DraftGroup[]): DraftGroup[] {
+  return groups.slice().sort((a, b) => (groupTagOfId(a.id) ?? 0) - (groupTagOfId(b.id) ?? 0));
+}
+
+/**
+ * Nhãn La Mã suy từ id (g1→I … g5→V), KHÔNG suy từ vị trí.
+ * Chỉ trả nhãn khi groupId hợp lệ (groupTagOfId) VÀ có trong g.groups; ngược lại null.
+ */
+export function getGroupLabel(g: DraftGroupsState, groupId: string): string | null {
+  const tag = groupTagOfId(groupId);
+  if (tag === null) return null;
+  if (!g.groups.some((x) => x.id === groupId)) return null;
+  return ROMAN[tag - 1];
+}
+
+/** Sinh id nhóm mới: id nhỏ nhất trong g1..g5 chưa có; đã đủ 5 thì trả 'g6' (không dùng thật). */
 export function nextGroupId(g: DraftGroupsState): string {
   const existing = new Set(g.groups.map((x) => x.id));
-  let n = 1;
-  while (existing.has('g' + n)) n += 1;
-  return 'g' + n;
+  for (let n = 1; n <= MAX_DRAFT_GROUPS; n += 1) {
+    if (!existing.has('g' + n)) return 'g' + n;
+  }
+  return 'g6';
 }
 
 export function addGroup(g: DraftGroupsState, newId: string): DraftGroupsState {
   if (g.mode === 'none') {
-    // Thêm nhóm đầu tiên từ 'none': tạo 2 nhóm I, II; dồn mọi seriesToGroup hiện có vào nhóm I.
-    const secondId = newId + '-2';
+    // Thêm nhóm đầu tiên từ 'none': tạo 2 nhóm (newId + nhóm hợp lệ nhỏ nhất khác newId),
+    // dồn mọi seriesToGroup hiện có vào newId. newId không hợp lệ thì dùng 'g1'.
+    const primaryId = groupTagOfId(newId) !== null ? newId : 'g1';
+    const primaryTag = groupTagOfId(primaryId) as GroupTag;
+    const secondTag: GroupTag = primaryTag === 1 ? 2 : 1;
     const seriesToGroup: Record<string, string> = {};
-    for (const key of Object.keys(g.seriesToGroup)) seriesToGroup[key] = newId;
+    for (const key of Object.keys(g.seriesToGroup)) seriesToGroup[key] = primaryId;
     return {
       mode: 'groups',
-      groups: [{ id: newId }, { id: secondId }],
+      groups: sortGroupsByTag([{ id: primaryId }, { id: groupIdForTag(secondTag) }]),
       seriesToGroup,
-      activeGroupId: newId,
+      activeGroupId: primaryId,
     };
   }
+  // mode 'groups': id không hợp lệ / đã tồn tại / đã đủ 5 nhóm thì giữ nguyên.
+  const tag = groupTagOfId(newId);
+  if (tag === null) return g;
+  if (g.groups.some((x) => x.id === newId)) return g;
   if (g.groups.length >= MAX_DRAFT_GROUPS) return g;
   return {
     ...g,
-    groups: [...g.groups, { id: newId }],
+    groups: sortGroupsByTag([...g.groups, { id: newId }]),
     seriesToGroup: { ...g.seriesToGroup },
     activeGroupId: newId,
   };
@@ -474,11 +505,12 @@ export function removeGroupState(g: DraftGroupsState, groupId: string): DraftGro
   if (groups.length <= 1) {
     return { mode: 'none', groups: [], seriesToGroup: {}, activeGroupId: null };
   }
+  const sorted = sortGroupsByTag(groups);
   return {
     ...g,
-    groups,
+    groups: sorted,
     seriesToGroup,
-    activeGroupId: g.activeGroupId === groupId ? groups[0].id : g.activeGroupId,
+    activeGroupId: g.activeGroupId === groupId ? sorted[0].id : g.activeGroupId,
   };
 }
 
@@ -493,9 +525,10 @@ export function mergeGroupsState(g: DraftGroupsState, fromId: string, toId: stri
   if (groups.length <= 1) {
     return { mode: 'none', groups: [], seriesToGroup: {}, activeGroupId: null };
   }
+  const sorted = sortGroupsByTag(groups);
   return {
     ...g,
-    groups,
+    groups: sorted,
     seriesToGroup,
     activeGroupId: g.activeGroupId === fromId ? toId : g.activeGroupId,
   };
@@ -503,15 +536,26 @@ export function mergeGroupsState(g: DraftGroupsState, fromId: string, toId: stri
 
 export function relabelGroups(g: DraftGroupsState): DraftGroupsState {
   if (g.mode === 'none') return g;
-  const validIds = new Set(g.groups.map((x) => x.id));
+  // Chỉ giữ nhóm có id hợp lệ (g1..g5), loại trùng id.
+  const seen = new Set<string>();
+  const groups: DraftGroup[] = [];
+  for (const x of g.groups) {
+    if (groupTagOfId(x.id) === null) continue;
+    if (seen.has(x.id)) continue;
+    seen.add(x.id);
+    groups.push({ id: x.id });
+  }
+  const validIds = new Set(groups.map((x) => x.id));
   const seriesToGroup: Record<string, string> = {};
   for (const [sid, gid] of Object.entries(g.seriesToGroup)) {
     if (validIds.has(gid)) seriesToGroup[sid] = gid;
   }
-  if (g.groups.length <= 1) {
+  if (groups.length <= 1) {
     return { mode: 'none', groups: [], seriesToGroup: {}, activeGroupId: null };
   }
-  return { ...g, seriesToGroup };
+  const sorted = sortGroupsByTag(groups);
+  const activeGroupId = sorted.some((x) => x.id === g.activeGroupId) ? g.activeGroupId : sorted[0].id;
+  return { ...g, groups: sorted, seriesToGroup, activeGroupId };
 }
 
 // ---------- 3. Cụm cha-con ----------
@@ -556,6 +600,7 @@ export function assignSeriesToGroup(
   const comp = seriesComponent(list, ops, seriesId);
   const ids = comp.length > 0 ? comp : [seriesId];
 
+  // Nếu một bộ trong cụm đã có nhóm thì cả cụm theo nhóm đó (như cũ).
   let targetGroup: string | null = null;
   for (const id of ids) {
     const gid = g.seriesToGroup[id];
@@ -564,13 +609,21 @@ export function assignSeriesToGroup(
       break;
     }
   }
+  let groups = g.groups;
   if (!targetGroup) {
-    if (g.activeGroupId && g.groups.some((x) => x.id === g.activeGroupId)) targetGroup = g.activeGroupId;
-    else return g;
+    // Bộ mới: nhóm theo nhãn của seriesId (thiếu nhãn ≡ 1), tạo nhóm nếu chưa có.
+    const base = baseListOf(list, ops);
+    const tag = tagOfSeries(list, base, seriesId);
+    const newId = groupIdForTag(tag);
+    if (!groups.some((x) => x.id === newId)) {
+      if (groups.length >= MAX_DRAFT_GROUPS) return g;
+      groups = sortGroupsByTag([...groups, { id: newId }]);
+    }
+    targetGroup = newId;
   }
   const seriesToGroup = { ...g.seriesToGroup };
   for (const id of ids) seriesToGroup[id] = targetGroup;
-  return { ...g, seriesToGroup };
+  return { ...g, groups, seriesToGroup };
 }
 
 export function moveSeriesToGroup(
@@ -587,6 +640,134 @@ export function moveSeriesToGroup(
   const seriesToGroup = { ...g.seriesToGroup };
   for (const id of ids) seriesToGroup[id] = toGroupId;
   return { ...g, seriesToGroup };
+}
+
+/** Đọc nhãn của một bộ: ưu tiên list hiện tại; bộ bị xóa thì lấy từ base; thiếu ≡ 1. */
+function tagOfSeries(list: MangaSeries[], base: MangaSeries[], seriesId: string): GroupTag {
+  const cur = list.find((s) => s.id === seriesId);
+  if (cur) return getGroupTag(cur);
+  const b = base.find((s) => s.id === seriesId);
+  if (b) return getGroupTag(b);
+  return DEFAULT_GROUP_TAG;
+}
+
+interface ClusterWithTag {
+  members: string[];
+  tag: GroupTag;
+}
+
+/**
+ * Chia các bộ có nháp thành các cụm cha-con (seriesComponent). Nhãn của cụm = nhãn của
+ * bộ VÀO NHÁP ĐẦU TIÊN trong cụm, theo thứ tự listDraftItems (bộ đang có trong list
+ * trước, rồi bộ bị xóa theo vị trí cũ).
+ */
+function draftClustersWithTags(list: MangaSeries[], ops: PendingOp[]): ClusterWithTag[] {
+  const base = baseListOf(list, ops);
+  const orderedIds: string[] = [];
+  const seenOrder = new Set<string>();
+  for (const item of listDraftItems(list, ops)) {
+    if (!seenOrder.has(item.seriesId)) {
+      seenOrder.add(item.seriesId);
+      orderedIds.push(item.seriesId);
+    }
+  }
+  const clusters: ClusterWithTag[] = [];
+  const assigned = new Set<string>();
+  for (const id of orderedIds) {
+    if (assigned.has(id)) continue;
+    const comp = seriesComponent(list, ops, id);
+    const members = comp.length > 0 ? comp : [id];
+    for (const m of members) assigned.add(m);
+    clusters.push({ members, tag: tagOfSeries(list, base, id) });
+  }
+  return clusters;
+}
+
+/**
+ * Chia nháp theo nhãn (nút "chia nhóm"). Chỉ chạy khi mode 'none'.
+ * - Có ≥ 2 nhãn khác nhau: tạo nhóm đúng các nhãn đó, gán seriesToGroup theo cụm,
+ *   activeGroupId = nhóm nhãn nhỏ nhất.
+ * - Chỉ 1 nhãn n (hoặc nháp rỗng, n = 1): vẫn tạo 2 nhóm (n và nhãn kế n+1, n = 5 thì 4),
+ *   nhóm thứ hai rỗng; mọi cụm vào nhóm n.
+ */
+export function splitDraftByTags(
+  list: MangaSeries[],
+  ops: PendingOp[],
+  g: DraftGroupsState,
+): DraftGroupsState {
+  if (g.mode !== 'none') return g;
+  const clusters = draftClustersWithTags(list, ops);
+  const tags = Array.from(new Set(clusters.map((c) => c.tag))).sort((a, b) => a - b);
+  const seriesToGroup: Record<string, string> = {};
+  if (tags.length >= 2) {
+    const groups = tags.map((tag) => ({ id: groupIdForTag(tag) }));
+    for (const c of clusters) {
+      const gid = groupIdForTag(c.tag);
+      for (const m of c.members) seriesToGroup[m] = gid;
+    }
+    return { mode: 'groups', groups, seriesToGroup, activeGroupId: groupIdForTag(tags[0]) };
+  }
+  const n: GroupTag = tags[0] ?? DEFAULT_GROUP_TAG;
+  const secondTag: GroupTag = n === 5 ? 4 : ((n + 1) as GroupTag);
+  const groups = sortGroupsByTag([{ id: groupIdForTag(n) }, { id: groupIdForTag(secondTag) }]);
+  for (const c of clusters) {
+    for (const m of c.members) seriesToGroup[m] = groupIdForTag(n);
+  }
+  return { mode: 'groups', groups, seriesToGroup, activeGroupId: groupIdForTag(n) };
+}
+
+/**
+ * Đổi nhóm (theo nhãn) cho CẢ CỤM của seriesId trong mode 'groups'. Nhóm cũ bị bỏ trống
+ * vẫn giữ (không tự về 'none'); KHÔNG đổi nhãn thật của các thành viên khác trong cụm.
+ */
+export function retagClusterInGroups(
+  list: MangaSeries[],
+  ops: PendingOp[],
+  g: DraftGroupsState,
+  seriesId: string,
+  tag: GroupTag,
+): DraftGroupsState {
+  if (g.mode !== 'groups') return g;
+  if (!(seriesId in g.seriesToGroup)) return g;
+  const comp = seriesComponent(list, ops, seriesId);
+  const ids = comp.length > 0 ? comp : [seriesId];
+  const targetId = groupIdForTag(tag);
+  let groups = g.groups;
+  if (!groups.some((x) => x.id === targetId)) {
+    if (groups.length >= MAX_DRAFT_GROUPS) return g;
+    groups = sortGroupsByTag([...groups, { id: targetId }]);
+  }
+  const seriesToGroup = { ...g.seriesToGroup };
+  for (const id of ids) seriesToGroup[id] = targetId;
+  return { ...g, groups, seriesToGroup };
+}
+
+/**
+ * Danh sách thay đổi nhãn thật cần làm khi chuyển CẢ CỤM của seriesId sang toGroupId:
+ * mỗi bộ trong cụm còn trong list hiện tại mà nhãn hiện tại (thiếu ≡ 1) khác n = nhãn
+ * của toGroupId thì trả { seriesId, tag: n }. Không đổi state.
+ */
+export function getTagMovesForGroupMove(
+  list: MangaSeries[],
+  ops: PendingOp[],
+  g: DraftGroupsState,
+  seriesId: string,
+  toGroupId: string,
+): Array<{ seriesId: string; tag: GroupTag }> {
+  if (g.mode !== 'groups') return [];
+  const n = groupTagOfId(toGroupId);
+  if (n === null) return [];
+  if (!g.groups.some((x) => x.id === toGroupId)) return [];
+  const comp = seriesComponent(list, ops, seriesId);
+  const ids = comp.length > 0 ? comp : [seriesId];
+  const result: Array<{ seriesId: string; tag: GroupTag }> = [];
+  for (const id of ids) {
+    const cur = list.find((s) => s.id === id);
+    if (!cur) continue;
+    if (getGroupTag(cur) === n) continue;
+    result.push({ seriesId: id, tag: n });
+  }
+  return result;
 }
 
 export function validateGroups(
@@ -617,9 +798,16 @@ export function validateGroups(
 
 /**
  * Vệ sinh nhóm nháp khi khôi phục từ file: bỏ seriesToGroup của bộ không còn tồn tại
- * (không trong list hiện tại, không nằm trong nháp xóa), đánh số lại nhãn, chọn lại
- * activeGroupId hợp lệ, và nếu cụm cha-con bị tách nhóm (validateGroups báo lỗi) thì
- * về "không chia". Không mutate input.
+ * (không trong list hiện tại, không nằm trong nháp xóa).
+ *
+ * Định dạng mới (MỌI id nhóm hợp lệ g1..g5, không trùng): giữ như logic cũ — relabel,
+ * chọn lại activeGroupId, và nếu cụm cha-con bị tách nhóm (validateGroups báo lỗi) thì
+ * về "không chia".
+ *
+ * Định dạng cũ (còn id kiểu 'g1-2', 'A'...): di cư — bỏ bộ không tồn tại, dựng lại nhóm
+ * theo nhãn: mỗi cụm (seriesComponent) vào nhóm nhãn của bộ vào nháp đầu tiên trong cụm.
+ * Kết quả ≤ 1 nhóm → EMPTY_DRAFT_GROUPS ('none'). Nháp lưu bền cũ chỉ tồn tại tạm thời
+ * nên chấp nhận mất nhóm thủ công khi di cư. Không mutate input.
  */
 export function sanitizeDraftGroups(
   list: MangaSeries[],
@@ -633,15 +821,34 @@ export function sanitizeDraftGroups(
   for (const [sid, gid] of Object.entries(g.seriesToGroup)) {
     if (listIds.has(sid) || draftIds.has(sid)) seriesToGroup[sid] = gid;
   }
-  const relabeled = relabelGroups({ ...g, seriesToGroup });
-  if (relabeled.mode !== 'groups') return relabeled;
-  let activeGroupId = relabeled.activeGroupId;
-  if (!relabeled.groups.some((x) => x.id === activeGroupId)) {
-    activeGroupId = relabeled.groups[0]?.id ?? null;
+  const filtered = { ...g, seriesToGroup };
+
+  const allValidIds = filtered.groups.every((x) => groupTagOfId(x.id) !== null);
+  const noDupIds = new Set(filtered.groups.map((x) => x.id)).size === filtered.groups.length;
+
+  if (allValidIds && noDupIds) {
+    const relabeled = relabelGroups(filtered);
+    if (relabeled.mode !== 'groups') return relabeled;
+    let activeGroupId = relabeled.activeGroupId;
+    if (!relabeled.groups.some((x) => x.id === activeGroupId)) {
+      activeGroupId = relabeled.groups[0]?.id ?? null;
+    }
+    const sanitized = { ...relabeled, activeGroupId };
+    if (validateGroups(list, ops, sanitized).length > 0) return EMPTY_DRAFT_GROUPS;
+    return sanitized;
   }
-  const sanitized = { ...relabeled, activeGroupId };
-  if (validateGroups(list, ops, sanitized).length > 0) return EMPTY_DRAFT_GROUPS;
-  return sanitized;
+
+  // Di cư từ định dạng cũ.
+  const clusters = draftClustersWithTags(list, ops);
+  const tags = Array.from(new Set(clusters.map((c) => c.tag))).sort((a, b) => a - b);
+  if (tags.length <= 1) return EMPTY_DRAFT_GROUPS;
+  const groups = tags.map((tag) => ({ id: groupIdForTag(tag) }));
+  const migratedSeriesToGroup: Record<string, string> = {};
+  for (const c of clusters) {
+    const gid = groupIdForTag(c.tag);
+    for (const m of c.members) migratedSeriesToGroup[m] = gid;
+  }
+  return { mode: 'groups', groups, seriesToGroup: migratedSeriesToGroup, activeGroupId: groupIdForTag(tags[0]) };
 }
 
 
