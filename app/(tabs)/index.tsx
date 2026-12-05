@@ -571,6 +571,7 @@ export default function HomeScreen() {
     (testTags: string[], mode: 'any' | 'all', missingOnly: boolean) => {
       let count = 0;
       seriesList.forEach((series) => {
+        if (!matchesGroupMask(series, selectedGroupMask)) return;
         if (missingOnly) {
           const missing = series.chapters.filter((c) => c.status === 'missing');
           if (missing.length === 0) return;
@@ -595,7 +596,7 @@ export default function HomeScreen() {
       });
       return count;
     },
-    [seriesList],
+    [seriesList, selectedGroupMask],
   );
 
   const dimmedUngroupedTags = useMemo(() => {
@@ -613,7 +614,7 @@ export default function HomeScreen() {
       }
     }
     return dimmedSet;
-  }, [filterMatchMode, selectedFilterTags, allTags, showMissingPanel, getMatchingCountForTags]);
+  }, [filterMatchMode, selectedFilterTags, allTags, showMissingPanel, selectedGroupMask, getMatchingCountForTags]);
 
   const filteredSeries = useMemo(() => {
     const activeTags = selectedFilterTags.length > 0 ? selectedFilterTags : (tagFilter === 'all' ? [] : [tagFilter]);

@@ -5,6 +5,7 @@ import {
   matchesGroupMask,
   toggleGroupBit,
 } from '../utils/groupFilterOps';
+import { tagsMatch } from '../utils/tags';
 
 let passed = 0;
 let failed = 0;
@@ -121,6 +122,54 @@ const mask2 = filterByGroupMask([parent, child], 2);
 assert(JSON.stringify(mask2.map((x) => x.id)) === '["p"]', 'filterByGroupMask: cha nhãn 2 không kéo con nhãn 3');
 const mask4 = filterByGroupMask([parent, child], 4);
 assert(JSON.stringify(mask4.map((x) => x.id)) === '["k"]', 'filterByGroupMask: con nhãn 3 không kế thừa cha nhãn 2');
+
+// ---- Pipeline panel (Bộ lọc): lọc nhóm bằng mask, bỏ bộ lớn, AND với tag ----
+const panelSeries = [
+  { id: 'a', groupTag: 1, isGroup: false, tags: [], chapters: [] },
+  { id: 'b', groupTag: 2, isGroup: false, tags: ['vip'], chapters: [] },
+  { id: 'c', groupTag: 3, isGroup: false, tags: [], chapters: [] },
+  { id: 'd', isGroup: false, tags: [], chapters: [] },
+  { id: 'g', groupTag: 2, isGroup: true, tags: [], chapters: [] },
+];
+const panelVisible = <T extends { groupTag?: unknown; isGroup?: unknown }>(
+  list: readonly T[],
+  mask: number,
+): T[] => filterByGroupMask(list, mask).filter((s) => s.isGroup !== true);
+
+assert(filterByGroupMask(panelSeries, 0) === panelSeries, 'pipeline: mask 0 giữ nguyên danh sách (cùng tham chiếu)');
+assert(
+  JSON.stringify(filterByGroupMask(panelSeries, 2).map((x) => x.id)) === '["b","g"]',
+  'pipeline: mask 2 chỉ bộ nhãn 2',
+);
+assert(
+  JSON.stringify(filterByGroupMask(panelSeries, 1).map((x) => x.id)) === '["a","d"]',
+  'pipeline: mask 1 gồm bộ thiếu nhãn',
+);
+assert(
+  JSON.stringify(filterByGroupMask(panelSeries, 3).map((x) => x.id)) === '["a","b","d","g"]',
+  'pipeline: mask 3 = OR nhóm 1 và 2',
+);
+const groupThenTag = panelVisible(panelSeries, 2).filter((s) => tagsMatch(s.tags, ['vip'], 'all'));
+assert(
+  JSON.stringify(groupThenTag.map((x) => x.id)) === '["b"]',
+  'pipeline: mask 2 AND tag vip => chỉ b',
+);
+assert(
+  JSON.stringify(panelVisible(panelSeries, 2).map((x) => x.id)) === '["b"]',
+  'pipeline: bộ lớn nhãn 2 bị loại khỏi hàng panel dù khớp nhóm',
+);
+const panelParent = { id: 'p', groupTag: 2, isGroup: true, tags: [], chapters: [] };
+const panelChild = { id: 'k', groupTag: 3, isGroup: false, parentId: 'p', tags: [], chapters: [] };
+assert(
+  JSON.stringify(panelVisible([panelParent, panelChild], 2).map((x) => x.id)) === '[]',
+  'pipeline: cha nhãn 2 không kéo con nhãn 3 khi mask 2 (panel bỏ cả hai)',
+);
+assert(
+  filterByGroupMask(panelSeries, 32) === panelSeries &&
+    filterByGroupMask(panelSeries, -1) === panelSeries &&
+    filterByGroupMask(panelSeries, NaN) === panelSeries,
+  'pipeline: mask rác (32/-1/NaN) như không lọc',
+);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

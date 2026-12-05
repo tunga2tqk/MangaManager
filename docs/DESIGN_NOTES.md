@@ -92,7 +92,8 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
 - Import Trộn: file có nhãn hợp lệ ghi đè, file thiếu giữ nhãn hiện có (GROUP_TAG.md:25).
 - Bộ lớn CŨNG có nhãn (GROUP_TAG.md:93-102).
 - Lọc theo Nhóm: hàng "Nhóm" 5 nút trong Bộ lọc, mặt nạ bit, OR giữa các nhóm, AND với
-  lọc tag; chỉ lưới chính, chỉ trong phiên (GROUP_TAG.md: Lát 4).
+  lọc tag; áp cho lưới chính và panel "Còn thiếu"/"Tất cả" trong Bộ lọc; KHÔNG áp cho
+  ô tìm kiếm Trang chủ; chỉ trong phiên (GROUP_TAG.md: Lát 4).
 
 ## 6. Quyết định đã chốt
 
@@ -118,6 +119,8 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
 - (e) 2026-12-04: header chi tiết gọn lại (back góc trên trái, bỏ ảnh đại diện và "N/M tập";
   ba nút Chưa có/Đã có/Tất cả hai dòng kèm số đếm ở bên trái; nút "+ Thêm" bên phải;
   tiêu đề hộp thoại thêm đổi tên).
+- (f) 2026-12-05: lọc Nhóm mở rộng sang panel "Còn thiếu"/"Tất cả" (đảo quyết định Lát 4
+  phần panel); tìm kiếm Trang chủ vẫn không lọc nhóm.
 
 ## 8. Việc kế tiếp (chỉ danh sách)
 
