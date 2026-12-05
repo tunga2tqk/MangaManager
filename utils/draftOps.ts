@@ -64,6 +64,14 @@ export const EMPTY_DRAFT_GROUPS: DraftGroupsState = {
   activeGroupId: null,
 };
 
+/**
+ * Trạng thái "không chia nhóm" (mode 'none') để thoát chế độ chia mà không đụng
+ * mục nháp (op deferred) hay nhãn thật. Luôn trả về hằng EMPTY_DRAFT_GROUPS.
+ */
+export function clearDraftGroupsState(): DraftGroupsState {
+  return EMPTY_DRAFT_GROUPS;
+}
+
 // ---------- Tiện ích nội bộ ----------
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
@@ -502,7 +510,7 @@ export function removeGroupState(g: DraftGroupsState, groupId: string): DraftGro
   for (const [sid, gid] of Object.entries(g.seriesToGroup)) {
     if (gid !== groupId) seriesToGroup[sid] = gid;
   }
-  if (groups.length <= 1) {
+  if (groups.length === 0) {
     return { mode: 'none', groups: [], seriesToGroup: {}, activeGroupId: null };
   }
   const sorted = sortGroupsByTag(groups);
@@ -522,7 +530,7 @@ export function mergeGroupsState(g: DraftGroupsState, fromId: string, toId: stri
     seriesToGroup[sid] = gid === fromId ? toId : gid;
   }
   const groups = g.groups.filter((x) => x.id !== fromId);
-  if (groups.length <= 1) {
+  if (groups.length === 0) {
     return { mode: 'none', groups: [], seriesToGroup: {}, activeGroupId: null };
   }
   const sorted = sortGroupsByTag(groups);
@@ -550,7 +558,7 @@ export function relabelGroups(g: DraftGroupsState): DraftGroupsState {
   for (const [sid, gid] of Object.entries(g.seriesToGroup)) {
     if (validIds.has(gid)) seriesToGroup[sid] = gid;
   }
-  if (groups.length <= 1) {
+  if (groups.length === 0) {
     return { mode: 'none', groups: [], seriesToGroup: {}, activeGroupId: null };
   }
   const sorted = sortGroupsByTag(groups);
@@ -840,8 +848,8 @@ export function validateGroups(
  *
  * Định dạng cũ (còn id kiểu 'g1-2', 'A'...): di cư — bỏ bộ không tồn tại, dựng lại nhóm
  * theo nhãn: mỗi cụm (seriesComponent) vào nhóm nhãn của bộ vào nháp đầu tiên trong cụm.
- * Kết quả ≤ 1 nhóm → EMPTY_DRAFT_GROUPS ('none'). Nháp lưu bền cũ chỉ tồn tại tạm thời
- * nên chấp nhận mất nhóm thủ công khi di cư. Không mutate input.
+ * Kết quả 0 nhóm → EMPTY_DRAFT_GROUPS ('none'); đúng 1 nhóm → giữ 'groups'. Nháp lưu bền cũ
+ * chỉ tồn tại tạm thời nên chấp nhận mất nhóm thủ công khi di cư. Không mutate input.
  */
 export function sanitizeDraftGroups(
   list: MangaSeries[],
@@ -875,7 +883,7 @@ export function sanitizeDraftGroups(
   // Di cư từ định dạng cũ.
   const clusters = draftClustersWithTags(list, ops);
   const tags = Array.from(new Set(clusters.map((c) => c.tag))).sort((a, b) => a - b);
-  if (tags.length <= 1) return EMPTY_DRAFT_GROUPS;
+  if (tags.length === 0) return EMPTY_DRAFT_GROUPS;
   const groups = tags.map((tag) => ({ id: groupIdForTag(tag) }));
   const migratedSeriesToGroup: Record<string, string> = {};
   for (const c of clusters) {

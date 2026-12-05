@@ -14,6 +14,7 @@ import {
   addGroup,
   assignSeriesToGroup,
   baseListOf,
+  clearDraftGroupsState,
   countDraft,
   countDraftByGroup,
   describeDraftItem,
@@ -278,7 +279,10 @@ const removedLast = removeGroupState(gD, 'g5');
 assert(removedLast.groups.length === 4 && removedLast.groups[removedLast.groups.length - 1].id === 'g4', 'nhóm: xóa nhóm cuối');
 
 const twoOnly = removeGroupState(gA, 'g1');
-assert(twoOnly.mode === 'none' && twoOnly.groups.length === 0 && Object.keys(twoOnly.seriesToGroup).length === 0, 'nhóm: chỉ còn 1 nhóm => về mode none');
+assert(
+  twoOnly.mode === 'groups' && twoOnly.groups.length === 1 && twoOnly.groups[0].id === 'g2' && twoOnly.activeGroupId === 'g2' && Object.keys(twoOnly.seriesToGroup).length === 0,
+  'nhóm: xóa 1 trong 2 nhóm => còn 1 nhóm giữ mode groups (active = nhóm còn lại)',
+);
 
 const gEmptyKept: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g3' }, { id: 'g2' }], seriesToGroup: { a: 'g1' }, activeGroupId: 'g1' };
 const gRemoveY = removeGroupState(gEmptyKept, 'g3');
@@ -294,7 +298,19 @@ const gNoopMerge = mergeGroupsState(gD, 'NOPE', 'g1');
 assert(gNoopMerge === gD, 'nhóm: gộp nhóm không tồn tại là no-op');
 
 const merged = mergeGroups(gA, 'g1', 'g2');
-assert(merged.groups.length === 0 && merged.mode === 'none', 'nhóm: gộp 2 nhóm còn 1 => về none');
+assert(
+  merged.mode === 'groups' && merged.groups.length === 1 && merged.groups[0].id === 'g2' && merged.activeGroupId === 'g2',
+  'nhóm: gộp 2 nhóm còn 1 => giữ mode groups 1 nhóm đúng activeGroupId',
+);
+
+// Xóa nhóm cuối cùng → 0 nhóm → về 'none'.
+const oneGroupOnly: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g2' }], seriesToGroup: { a: 'g2' }, activeGroupId: 'g2' };
+const removedLastOnly = removeGroupState(oneGroupOnly, 'g2');
+assert(removedLastOnly.mode === 'none' && removedLastOnly.groups.length === 0 && Object.keys(removedLastOnly.seriesToGroup).length === 0 && removedLastOnly.activeGroupId === null, 'nhóm: xóa nhóm cuối cùng => về none');
+
+// "Không chia" (clearDraftGroupsState) → 'none', seriesToGroup rỗng.
+const cleared = clearDraftGroupsState();
+assert(cleared.mode === 'none' && cleared.groups.length === 0 && Object.keys(cleared.seriesToGroup).length === 0 && cleared.activeGroupId === null, 'nhóm: clearDraftGroupsState (Không chia) => none, seriesToGroup rỗng');
 
 const labels = [getGroupLabel(gD, 'g1'), getGroupLabel(gD, 'g2'), getGroupLabel(gD, 'g3'), getGroupLabel(gD, 'g4'), getGroupLabel(gD, 'g5')];
 assert(labels.join(',') === 'I,II,III,IV,V', 'nhóm: nhãn I..V theo id g1..g5');
@@ -483,9 +499,9 @@ assert(sameList(revEmpty.list, twoOn) && revEmpty.ops.length === 1, 'revert nhó
 
 const removeRevert = removeGroupAndRevert(twoOn, [twoOp], twoGroupState, 'g1');
 assert(
-  removeRevert.groups.groups.length === 0 && removeRevert.groups.mode === 'none' &&
+  removeRevert.groups.mode === 'groups' && removeRevert.groups.groups.length === 1 && removeRevert.groups.groups[0].id === 'g2' && removeRevert.groups.activeGroupId === 'g2' &&
     removeRevert.list.find((s) => s.id === 's1')?.chapters[0].status === 'missing',
-  'revert nhóm: removeGroupAndRevert hoàn nguyên + xóa nhóm + về none',
+  'revert nhóm: removeGroupAndRevert hoàn nguyên + xóa nhóm, còn 1 nhóm giữ mode groups',
 );
 
 // ---------- ẢNH ----------
@@ -1209,6 +1225,17 @@ const svGroups: DraftGroupsState = {
 const svSan = sanitizeDraftGroups(svList, [], svGroups);
 assert(svSan.mode === 'groups' && svSan.activeGroupId === 'g1', 'sanitize: activeGroupId rỗng → nhóm đầu');
 
+// sanitize: 1 nhóm hợp lệ → giữ mode 'groups' (không tự về 'none').
+const sOneList = [makeSeries({ id: 's1' }), makeSeries({ id: 's2' })];
+const sOneGroups: DraftGroupsState = {
+  mode: 'groups',
+  groups: [{ id: 'g1' }],
+  seriesToGroup: { s1: 'g1' },
+  activeGroupId: 'g1',
+};
+const sOneSan = sanitizeDraftGroups(sOneList, [], sOneGroups);
+assert(sOneSan.mode === 'groups' && sOneSan.groups.length === 1 && sOneSan.groups[0].id === 'g1' && sOneSan.activeGroupId === 'g1', 'sanitize: 1 nhóm hợp lệ → giữ mode groups');
+
 // sanitize: bỏ bộ không còn tồn tại (không trong list, không trong nháp).
 const ssList = [makeSeries({ id: 'keep' })];
 const ssGroups: DraftGroupsState = {
@@ -1371,6 +1398,7 @@ assert(
   sp1Split.groups.map((x) => x.id).join(',') === 'g2,g3' && sp1Split.seriesToGroup['sp-c'] === 'g2' && sp1Split.activeGroupId === 'g2',
   'splitDraftByTags: 1 nhãn → 2 nhóm (nhãn kế rỗng)',
 );
+assert(sp1Split.groups.length >= 2, 'splitDraftByTags: 1 nhãn vẫn tạo ≥2 nhóm (không đổi hành vi)');
 
 const sp5Base = [makeSeries({ id: 'sp-d', totalChapters: 1, chapters: [ch(1)], groupTag: 5 })];
 const sp5List = [makeSeries({ id: 'sp-d', totalChapters: 1, chapters: [ch(1, 'owned')], groupTag: 5 })];
@@ -1494,7 +1522,10 @@ assert(
   'relabelGroups: bỏ id không hợp lệ, sắp theo nhãn, dọn seriesToGroup trỏ nhóm lỗi',
 );
 const rlOne = relabelGroups({ mode: 'groups', groups: [{ id: 'g1' }, { id: 'NOPE' }], seriesToGroup: { x: 'g1' }, activeGroupId: 'g1' });
-assert(rlOne.mode === 'none' && rlOne.groups.length === 0, 'relabelGroups: sau lọc ≤1 nhóm → none');
+assert(
+  rlOne.mode === 'groups' && rlOne.groups.length === 1 && rlOne.groups[0].id === 'g1' && rlOne.seriesToGroup.x === 'g1' && rlOne.activeGroupId === 'g1',
+  'relabelGroups: sau lọc còn 1 nhóm → giữ mode groups',
+);
 
 const migBase = [
   makeSeries({ id: 'mig-a', totalChapters: 1, chapters: [ch(1)], groupTag: 1 }),
@@ -1520,7 +1551,11 @@ const migOneBase = [makeSeries({ id: 'mig-c', totalChapters: 1, chapters: [ch(1)
 const migOneList = [makeSeries({ id: 'mig-c', totalChapters: 1, chapters: [ch(1, 'owned')], groupTag: 1 })];
 const migOneOp = opBetween('mig-one', 'đổi', migOneBase, migOneList, 'deferred');
 const migOneOld: DraftGroupsState = { mode: 'groups', groups: [{ id: 'A' }, { id: 'B' }], seriesToGroup: { 'mig-c': 'A' }, activeGroupId: 'A' };
-assert(sanitizeDraftGroups(migOneList, [migOneOp], migOneOld).mode === 'none', 'sanitize: di cư ra ≤1 nhóm → none');
+const migOneSan = sanitizeDraftGroups(migOneList, [migOneOp], migOneOld);
+assert(
+  migOneSan.mode === 'groups' && migOneSan.groups.map((x) => x.id).join(',') === 'g1' && migOneSan.seriesToGroup['mig-c'] === 'g1' && migOneSan.activeGroupId === 'g1',
+  'sanitize: di cư ra đúng 1 nhóm → giữ mode groups',
+);
 
 // Ràng buộc bất biến: dữ liệu toàn nhãn thiếu/1 + mode none ⇒ các hàm trả g nguyên.
 const invBase = [makeSeries({ id: 'inv-1', totalChapters: 1, chapters: [ch(1)] })];

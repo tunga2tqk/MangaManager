@@ -147,6 +147,7 @@ export default function DraftPanel({ visible, onClose }: DraftPanelProps) {
     exitDraftDiscard,
     draftGroups,
     startSplitGroups,
+    ungroupDraft,
     addDraftGroup,
     setActiveDraftGroup,
     moveDraftSeriesToGroup,
@@ -240,6 +241,8 @@ export default function DraftPanel({ visible, onClose }: DraftPanelProps) {
   }, [countDraft, draftGroups, discardAndClose]);
 
   const handleSplit = useCallback(() => startSplitGroups(), [startSplitGroups]);
+
+  const handleUngroup = useCallback(() => ungroupDraft(), [ungroupDraft]);
 
   const handleAddGroup = useCallback(() => {
     if (!addDraftGroup()) Alert.alert('Không thể thêm', 'Tối đa 5 nhóm.');
@@ -382,6 +385,12 @@ export default function DraftPanel({ visible, onClose }: DraftPanelProps) {
                   style={[dpStyles.groupActionBtn, dpStyles.groupActionDelete]}
                   onPress={handleRemoveActiveGroup}>
                   <Text style={dpStyles.groupActionDeleteText}>Xóa nhóm</Text>
+                </Pressable>
+                <Pressable
+                  style={dpStyles.groupActionBtn}
+                  onPress={handleUngroup}
+                  accessibilityLabel="Không chia">
+                  <Text style={dpStyles.groupActionText}>Không chia</Text>
                 </Pressable>
               </View>
             </View>

@@ -43,6 +43,7 @@ import {
   applyGroup,
   assignSeriesToGroup,
   baseListOf,
+  clearDraftGroupsState,
   countDraft as countDraftItems,
   EMPTY_DRAFT_GROUPS,
   getGroupLabel,
@@ -475,6 +476,16 @@ export function useMangaData() {
     void flushNow();
   }, [flushNow]);
 
+  /** Thoát chế độ chia nhóm: về 'none' nhưng GIỮ NGUYÊN mọi mục nháp (op deferred) và nhãn thật. */
+  const ungroupDraft = useCallback(() => {
+    if (!draftModeRef.current) return;
+    if (draftGroupsRef.current.mode !== 'groups') return;
+    const next = clearDraftGroupsState();
+    draftGroupsRef.current = next;
+    setDraftGroups(next);
+    void flushNow();
+  }, [flushNow]);
+
   /** Thêm nhóm mới (tối đa 5); nhóm mới thành nhóm đang chọn. Trả false nếu đã đủ 5. */
   const addDraftGroup = useCallback((): boolean => {
     const g = draftGroupsRef.current;
@@ -549,7 +560,7 @@ export function useMangaData() {
     [flushNow, record],
   );
 
-  /** Xóa nhóm + hoàn nguyên mọi mục nháp của nhóm (giữ ảnh); còn 1 nhóm thì về 'none'. */
+  /** Xóa nhóm + hoàn nguyên mọi mục nháp của nhóm (giữ ảnh); còn 1 nhóm giữ 'groups', 0 nhóm về 'none'. */
   const removeDraftGroup = useCallback(
     (groupId: string) => {
       const list = seriesListRef.current;
@@ -775,6 +786,7 @@ export function useMangaData() {
     revertDraftSeries,
     draftGroups,
     startSplitGroups,
+    ungroupDraft,
     addDraftGroup,
     setActiveDraftGroup,
     moveDraftSeriesToGroup,
