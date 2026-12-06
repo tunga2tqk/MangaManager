@@ -31,39 +31,64 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
 
 ## 3. Nháp (mô hình A)
 
-- Chỉ có nháp khi bấm nút Nháp: `setDraftModeOn` bật `draftMode` + reset nhóm nháp
-  (hooks/useMangaData.ts:352-358).
+- Chỉ có nháp khi bấm nút Nháp: `setDraftModeOn` bật `draftMode` + reset nhóm nháp về
+  không chia (hooks/useMangaData.ts:373-379).
 - Khi bật, mọi thao tác trừ ảnh và nhãn Nhóm 1–5 đều thành nháp: `record` ép `deferred`
-  khi `draftModeRef.current && historyMode !== 'none'` (hooks/useMangaData.ts:279-282).
-  Ảnh và nhãn đi kênh `history:'none'` (nhãn qua `setSeriesGroupTag`, useMangaData.ts:342-348).
-- Tắt khi rỗng → tắt luôn: `exitDraftIfEmpty` (useMangaData.ts:387-399). Tắt khi còn nháp
-  → Áp dụng (`exitDraftApply`, :360-374) / Xóa nháp (`exitDraftDiscard`, :376+) / Hủy
+  khi `draftModeRef.current && historyMode !== 'none'` (hooks/useMangaData.ts:284-287).
+  Ảnh và nhãn đi kênh `history:'none'` (nhãn qua `setSeriesGroupTag`, useMangaData.ts:347-371;
+  đang chia nhóm thì còn dời cả cụm nháp sang nhóm nhãn mới, :355-364).
+- Tắt khi rỗng → tắt luôn: `exitDraftIfEmpty` (useMangaData.ts:408-420). Tắt khi còn nháp
+  → Áp dụng (`exitDraftApply`, :381-395) / Xóa nháp (`exitDraftDiscard`, :397-406) / Hủy
   (đóng panel, không gọi hàm).
 - Bất biến: `draftMode` tắt ⇒ không còn op `deferred` và không còn nhóm nháp
-  (useMangaData.ts:390-396; nhóm reset về `EMPTY_DRAFT_GROUPS`).
+  (useMangaData.ts:408-420; nhóm reset về `EMPTY_DRAFT_GROUPS`).
 - Export JSON KHÔNG chứa nháp (utils/exportOps.ts:7-24, chỉ `seriesList` + `attributeGroups`).
   Sao lưu Sheets KHÔNG chứa nháp: payload gửi gồm `seriesList/history/attributeGroups/user`,
   không có `draft` (contexts/AppDataContext.tsx:505-521).
 - `utils/draftOps.ts` (hàm thuần; test ở scripts/test-draft.ts): `MAX_DRAFT_GROUPS = 5`
   (:33); `DraftGroupsState` = `{ mode:'none'|'groups', groups, seriesToGroup, activeGroupId }`
   (:41-46), `seriesToGroup` là nguồn chân lý duy nhất (comment :44). `revertSeries` hoàn
-  nguyên cả cụm cha-con (`seriesComponent`, :519-547, :682-690); revert từng phần dựng op
-  gộp `"draft-remaining-<seriesId>"` (:782). `totalChapters` là thông tin cấp bộ
-  (`infoChanged` không tính nhãn/ảnh, :96-105). Mọi hàm revert GIỮ ảnh + `groupTag` hiện
-  tại (`withImages`/`preserveImages`, :76-94). Khóa tập: `Chapter.number` và
-  `SpecialChapter.id` (revertChapterList/revertSpecialList, :114-147). Viền vàng suy từ
-  `touchedDraftItems` (:197). `normalizeDeferredOps` loại op net-zero (:163).
-- `record()` (hooks/useMangaData.ts:265-331): `history:'none'` (ảnh, nhãn) không bị ép
+  nguyên cả cụm cha-con (`seriesComponent`, :571-599); revert từng phần dựng op
+  gộp `"draft-remaining-<seriesId>"` (:1031). `totalChapters` là thông tin cấp bộ
+  (`infoChanged` không tính nhãn/ảnh, :105). Mọi hàm revert GIỮ ảnh + `groupTag` hiện
+  tại (`withImages`/`preserveImages`, :84-105). Khóa tập: `Chapter.number` và
+  `SpecialChapter.id` (revertChapterList/revertSpecialList, :122-147). Viền vàng suy từ
+  `touchedDraftItems` (:205). `normalizeDeferredOps` loại op net-zero (:171).
+- `record()` (hooks/useMangaData.ts:270-336): `history:'none'` (ảnh, nhãn) không bị ép
   deferred và không gán nhóm nháp; đang nháp mà `history !== 'none'` thì ép `deferred`
-  (:280-282) và (mode `groups`) gán nhóm qua `assignSeriesToGroup` (:304-322). `record`
-  đọc `seriesListRef.current` (:284), `commitSeriesList` gán ref đồng bộ (:215-222) nên
+  (:284-287) và (mode `groups`) gán nhóm qua `assignSeriesToGroup` (:309-327). `record`
+  đọc `seriesListRef.current` (:289), `commitSeriesList` gán ref đồng bộ (:220-224) nên
   hai lời gọi liên tiếp cộng dồn đúng.
-- Chia nhóm nháp: mặc định không chia (`mode:'none'`); tối đa 5 nhóm I–V; nhóm gắn theo
-  bộ; cha-con luôn cùng nhóm (`seriesComponent` + `assignSeriesToGroup`, :519-557).
-  "Áp dụng tất cả" nhiều nhóm = một mục lịch sử gộp (`exitDraftApply`, useMangaData.ts:360-366);
-  "Áp dụng nhóm này" nháp vẫn bật, mục lịch sử có tên nhóm (`applyDraftGroup`, :524-544).
+- Chia nhóm nháp: nhóm nháp n ≙ nhãn Nhóm n; id cố định `g1..g5` (`groupIdForTag`,
+  utils/draftOps.ts:441), nhãn La Mã I–V suy từ id (`groupTagOfId`, :446; `getGroupLabel`,
+  :461). `groups` luôn sắp theo nhãn tăng dần, cho phép thiếu nhóm giữa chừng;
+  `MAX_DRAFT_GROUPS = 5` (:33). `seriesToGroup` là nguồn chân lý duy nhất (seriesId →
+  groupId, :44); `activeGroupId` còn trong state nhưng KHÔNG dùng để gán nhóm cho bộ mới vào nháp.
+- Nháp KHÔNG tự chia: bật nháp giữ `mode:'none'` dù có nhiều nhãn. Nút chia (`startSplitGroups`,
+  useMangaData.ts:466-477 → `splitDraftByTags`, draftOps.ts:701-730) chia theo các nhãn đang có
+  trong nháp; cụm cha-con lấy nhãn của bộ vào nháp ĐẦU TIÊN (bộ bị xóa lấy nhãn từ `baseListOf`);
+  chỉ 1 nhãn n (hoặc nháp rỗng, n=1) → vẫn tạo 2 nhóm n và n+1 (n=5 thì 4), nhóm kế rỗng.
+- Bộ mới vào nháp ở mode `groups`: `assignSeriesToGroup` (:601-635) gán theo nhãn (thiếu ≡ 1),
+  tạo nhóm nếu thiếu; cụm đã có nhóm giữ nhóm.
+- Đổi nhãn khi đang Nháp (`setSeriesGroupTag` → record `'none'` → `retagClusterInGroups`,
+  :731-756): chỉ khi mode `groups` và bộ đã có trong `seriesToGroup` thì dời CẢ CỤM sang nhóm
+  nhãn mới (tạo nhóm nếu thiếu), KHÔNG đổi nhãn thật của thành viên khác; nhóm cũ bỏ trống vẫn
+  giữ. Không viền vàng/mục nháp/lịch sử.
+- Chuyển nhóm thủ công (`moveDraftSeriesToGroup`, useMangaData.ts:511-539): `moveSeriesToGroup`
+  (:637-653) + ĐỔI NHÃN THẬT cả cụm qua `getTagMovesForGroupMove` (:758-786), một lần record
+  `'none'`. Gộp nhóm (`mergeDraftGroups`, :542-561): nhãn thật các bộ trong nhóm bị gộp đổi sang
+  nhãn nhóm đích qua `getTagMovesForGroupMerge` (:788-811).
+- QUYẾT ĐỊNH 2026-12-06 (3b-fix): gộp/xóa/relabel mà còn 1 nhóm → GIỮ mode `groups` với nhóm đó
+  (kể cả rỗng); 0 nhóm → `'none'` (`EMPTY_DRAFT_GROUPS`); thoát chế độ chia bằng nút "Không chia"
+  tường minh (`ungroupDraft`, useMangaData.ts:480-487, về `'none'` giữ nguyên mọi mục nháp và nhãn
+  thật); `sanitizeDraftGroups` (:854-877) cho phép `groups` với 1 nhóm; `splitDraftByTags` vẫn
+  luôn ra ≥2 nhóm.
+- Ràng buộc bất biến: dữ liệu toàn nhãn 1 + mode `'none'` ⇒ hành vi y hệt trước Lát 3; lọc Nhóm
+  không bị ảnh hưởng. `DraftPanel.tsx` (UI) chỉ thêm nút "Không chia", chưa thu gọn (Việc 3 sau).
+- "Áp dụng tất cả" nhiều nhóm = một mục lịch sử gộp (`exitDraftApply`, useMangaData.ts:381-395);
+  "Áp dụng nhóm này" nháp vẫn bật, mục lịch sử có tên nhóm (`applyDraftGroup`, :579-598).
 - `revertSeriesInfo` chỉ hoàn nguyên thông tin cấp bộ (name/tags/totalChapters/parentId/isGroup),
-  không đụng chapters (utils/draftOps.ts:740-748, :810-816); "Xóa nháp" (revertAll) và
+  không đụng chapters (utils/draftOps.ts:1059-1065); "Xóa nháp" (revertAll) và
   "Bỏ cả bộ" (revertSeries) khôi phục đủ tập; "Bỏ" riêng mục thông tin bộ khi đã đổi
   total về 0 để lại trạng thái trung gian totalChapters=N, chapters=[] (đúng thiết kế,
   vẫn khôi phục được bằng cách bỏ tiếp các mục tập hoặc Bỏ cả bộ).
@@ -110,8 +135,7 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   Lát 2b (docs/GROUP_TAG.md:93-102).
 - (b) 2026-11-30: khi đang Nháp, đổi nhãn một bộ trong nháp sẽ dời cụm sang nhóm nháp
   tương ứng; nháp không tự chia; nút chia = chia theo nhãn hiện có; đổi nhóm nháp thì đổi
-  luôn nhãn thật; nhóm nháp n ≙ nhãn n — CHƯA cài (kế hoạch Lát 3; hiện tại nhãn vẫn
-  "dính", không dời nhóm nháp).
+  luôn nhãn thật; nhóm nháp n ≙ nhãn n — ĐÃ cài ở Lát 3a/3b (2026-12-06).
 - (c) 2026-12-01: bộ lọc Tất cả/Đã có/Chưa có ở trang chi tiết chuyển xuống hàng
   "Thêm tập đặc biệt" (Lát 2c).
 - (d) 2026-12-02: tập thường tùy chọn — totalChapters = 0 hợp lệ (ô trống = 0); giảm
@@ -121,10 +145,13 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   tiêu đề hộp thoại thêm đổi tên).
 - (f) 2026-12-05: lọc Nhóm mở rộng sang panel "Còn thiếu"/"Tất cả" (đảo quyết định Lát 4
   phần panel); tìm kiếm Trang chủ vẫn không lọc nhóm.
+- (g) 2026-12-06 (3b-fix): gộp/xóa/relabel nhóm nháp mà còn 1 nhóm → GIỮ mode `groups` với
+  nhóm đó (kể cả rỗng); 0 nhóm → `'none'`; thoát chế độ chia bằng nút "Không chia" tường minh
+  (về `'none'`, giữ nguyên mọi mục nháp và nhãn thật); gộp nhóm đổi nhãn thật của các bộ trong
+  nhóm bị gộp sang nhãn nhóm đích.
 
 ## 8. Việc kế tiếp (chỉ danh sách)
 
-- Nháp ↔ nhãn (Lát 3).
 - Thu gọn trang nháp.
 
 (File này KHÔNG ghi số ca test — đã có `npm run verify`; KHÔNG ghi URL/token/email/sao
