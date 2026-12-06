@@ -84,7 +84,7 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   thật); `sanitizeDraftGroups` (:854-877) cho phép `groups` với 1 nhóm; `splitDraftByTags` vẫn
   luôn ra ≥2 nhóm.
 - Ràng buộc bất biến: dữ liệu toàn nhãn 1 + mode `'none'` ⇒ hành vi y hệt trước Lát 3; lọc Nhóm
-  không bị ảnh hưởng. `DraftPanel.tsx` (UI) chỉ thêm nút "Không chia", chưa thu gọn (Việc 3 sau).
+  không bị ảnh hưởng. `DraftPanel.tsx` (UI): mode `'none'` chỉ có nút "Chia theo nhãn"; mode `'groups'` có một hàng chip cuộn ngang (Tất cả + I–V + "+") và menu "⋯" (Áp dụng nhóm này / Gộp / Xóa nhóm / Không chia); mỗi bộ có huy hiệu nhóm chạm để chuyển; lọc danh sách dùng state cục bộ `selectedGroupId` (không dùng `activeGroupId`; state `activeGroupId` còn ở logic thuần); "Bỏ cả bộ" là icon ở header thẻ.
 - "Áp dụng tất cả" nhiều nhóm = một mục lịch sử gộp (`exitDraftApply`, useMangaData.ts:381-395);
   "Áp dụng nhóm này" nháp vẫn bật, mục lịch sử có tên nhóm (`applyDraftGroup`, :579-598).
 - `revertSeriesInfo` chỉ hoàn nguyên thông tin cấp bộ (name/tags/totalChapters/parentId/isGroup),
@@ -152,7 +152,7 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
 
 ## 8. Việc kế tiếp (chỉ danh sách)
 
-- Thu gọn trang nháp.
+(không có)
 
 (File này KHÔNG ghi số ca test — đã có `npm run verify`; KHÔNG ghi URL/token/email/sao
 lưu/bảo mật.)
