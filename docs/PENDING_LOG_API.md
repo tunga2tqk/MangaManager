@@ -119,6 +119,7 @@ revertDraftItem: (item: DraftItem) => void;
 revertDraftSeries: (seriesId: string) => { affectedSeriesIds: string[] };
 draftGroups: DraftGroupsState;
 startSplitGroups: () => void;
+ungroupDraft: () => void;
 addDraftGroup: () => boolean;
 setActiveDraftGroup: (id: string) => void;
 moveDraftSeriesToGroup: (seriesId: string, groupId: string) => { movedCount: number };
@@ -218,9 +219,12 @@ Payload autosave: `{ seriesList, history, attributeGroups, draft }` với
 ### Chia nhóm nháp I–V
 
 - Tối đa `MAX_DRAFT_GROUPS = 5`, nhãn hiển thị I..V (`getGroupLabel`).
+- Nhóm nháp n ≙ nhãn Nhóm n: id cố định `g1..g5`, nhãn La Mã suy từ id (`groupIdForTag`/`groupTagOfId`).
 - `DraftGroupsState.seriesToGroup` là **nguồn chân lý duy nhất**: `seriesId → groupId`.
-- Nhóm gắn theo bộ; cụm cha-con cùng nhóm (`assignSeriesToGroup` dùng `seriesComponent`).
-- Bộ lần đầu có mục nháp được gán nhóm theo quy tắc (cụm cha-con / nhóm đang chọn).
+- Nháp KHÔNG tự chia (`mode:'none'`); nút chia `startSplitGroups` → `splitDraftByTags` chia theo
+  các nhãn đang có trong nháp (cụm cha-con lấy nhãn của bộ vào nháp ĐẦU TIÊN).
+- Bộ mới vào nháp ở mode `groups` gán theo nhãn (`assignSeriesToGroup`, thiếu ≡ 1), tạo nhóm nếu thiếu.
+- Xem thêm docs/GROUP_TAG.md mục "Nháp ↔ nhãn (Việc 3)".
 
 ### Áp dụng nháp (applyAll / applyGroup)
 

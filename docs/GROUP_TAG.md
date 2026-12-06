@@ -54,9 +54,11 @@ trường "dính" (`historyMode: 'none'`), KHÔNG phải dữ liệu nháp.
   liệu thật qua kênh `record(..., { history: 'none' })` — đúng kênh mà ảnh bìa/ảnh phụ
   đang dùng. Nhờ `historyMode === 'none'`:
   - KHÔNG bị ép thành op nháp khi đang bật Nháp,
-  - KHÔNG bị gán nhóm nháp (I–V),
   - KHÔNG sinh viền vàng, KHÔNG sinh mục nháp, KHÔNG ghi lịch sử,
   - vẫn kích hoạt tự lưu như ảnh.
+- Khi đang chia nhóm nháp (mode `groups`), ĐỔI NHÃN còn dời CẢ CỤM nháp sang nhóm nhãn mới
+  qua `retagClusterInGroups` — KHÔNG đổi nhãn thật của thành viên khác (xem mục "Nháp ↔ nhãn
+  (Việc 3)").
 - Hủy nháp / Áp dụng nháp / Xóa nháp **KHÔNG** kéo nhãn về giá trị cũ: các hàm
   revert (`baseListOf`, `revertSeriesSet`, `revertSeries`, `revertGroup`,
   `removeGroupAndRevert`, `revertSeriesInfo`, …) giữ `groupTag` HIỆN TẠI của bộ,
@@ -67,8 +69,7 @@ trường "dính" (`historyMode: 'none'`), KHÔNG phải dữ liệu nháp.
 - Các phép so sánh "bộ/tập có khác trước khi nháp không" (`infoChanged`,
   `changedInfoFieldLabels`, `contentSignature`) không tính nhãn ⇒ đổi nhãn một mình
   không sinh viền vàng/mục nháp; bộ có thay đổi thật khác vẫn bị tính đúng như cũ.
-- Nhãn nháp (chia nhóm I–V) chỉ có hiệu lực ở **lần vào nháp sau**: đổi nhãn khi
-  đang bật Nháp không làm bộ vào/đổi nhóm nháp hiện tại.
+- Nhãn ↔ nhóm nháp giờ đồng bộ: xem mục "Nháp ↔ nhãn (Việc 3)" (đã cài ở Lát 3a/3b/3b-fix).
 
 ### Hàm mới (utils/groupTagOps.ts)
 
@@ -101,9 +102,9 @@ trường "dính" (`historyMode: 'none'`), KHÔNG phải dữ liệu nháp.
 - Bộ lớn tạo **không qua form** (`computeCreateGroup`) vẫn KHÔNG ghi nhãn (thiếu ≡ 1);
   bộ lớn tạo/sửa qua form ghi `groupTag` như bộ thường.
 
-### Chưa làm (Lát 3)
+### Đã làm (Lát 3)
 
-- Đồng bộ nhãn ↔ nhóm nháp (I–V): đổi nhãn vẫn chưa kéo theo nhóm nháp, và ngược lại.
+- Đồng bộ nhãn ↔ nhóm nháp (I–V) đã cài ở Lát 3a/3b/3b-fix: xem mục "Nháp ↔ nhãn (Việc 3)".
 
 ## Lát 4 — Lọc theo Nhóm (Bộ lọc)
 
@@ -117,3 +118,34 @@ trường "dính" (`historyMode: 'none'`), KHÔNG phải dữ liệu nháp.
 - Nút ↺ Đặt lại xóa luôn mask nhóm (về 0).
 - Hàm thuần nằm trong `utils/groupFilterOps.ts`: `toggleGroupBit`, `hasGroupFilter`,
   `maskToTags`, `matchesGroupMask`, `filterByGroupMask` (test ở scripts/test-groupfilter.ts).
+
+## Nháp ↔ nhãn (Việc 3)
+
+- Nhóm nháp n ≙ nhãn Nhóm n; id cố định `g1..g5` (`groupIdForTag`, utils/draftOps.ts:441),
+  nhãn La Mã I–V suy từ id (`groupTagOfId`, :446; `getGroupLabel`, :461). `groups` luôn sắp
+  theo nhãn tăng dần, cho phép thiếu nhóm giữa chừng; `MAX_DRAFT_GROUPS = 5` (:33).
+  `seriesToGroup` là nguồn chân lý duy nhất (seriesId → groupId, :44); `activeGroupId` còn
+  trong state nhưng KHÔNG dùng để gán nhóm cho bộ mới vào nháp.
+- Nháp KHÔNG tự chia: bật nháp giữ `mode:'none'` dù có nhiều nhãn. Nút chia
+  (`startSplitGroups`, hooks/useMangaData.ts:466 → `splitDraftByTags`, utils/draftOps.ts:701)
+  chia theo các nhãn đang có trong nháp; cụm cha-con lấy nhãn của bộ vào nháp ĐẦU TIÊN (bộ
+  bị xóa lấy nhãn từ `baseListOf`); chỉ 1 nhãn n (hoặc nháp rỗng, n=1) → vẫn tạo 2 nhóm n và
+  n+1 (n=5 thì 4), nhóm kế rỗng.
+- Bộ mới vào nháp ở mode `groups`: `assignSeriesToGroup` (utils/draftOps.ts:601) gán theo nhãn
+  (thiếu ≡ 1), tạo nhóm nếu thiếu; cụm đã có nhóm giữ nhóm.
+- Đổi nhãn khi đang Nháp (`setSeriesGroupTag` → record `'none'` → `retagClusterInGroups`,
+  utils/draftOps.ts:731): chỉ khi mode `groups` và bộ đã có trong `seriesToGroup` thì dời CẢ
+  CỤM sang nhóm nhãn mới (tạo nhóm nếu thiếu), KHÔNG đổi nhãn thật của thành viên khác; nhóm
+  cũ bỏ trống vẫn giữ. Không viền vàng/mục nháp/lịch sử.
+- Chuyển nhóm thủ công (`moveDraftSeriesToGroup`, hooks/useMangaData.ts:511):
+  `moveSeriesToGroup` (utils/draftOps.ts:637) + ĐỔI NHÃN THẬT cả cụm qua
+  `getTagMovesForGroupMove` (:758), một lần record `'none'`. Gộp nhóm (`mergeDraftGroups`,
+  hooks/useMangaData.ts:542): nhãn thật các bộ trong nhóm bị gộp đổi sang nhãn nhóm đích qua
+  `getTagMovesForGroupMerge` (utils/draftOps.ts:788).
+- QUYẾT ĐỊNH 2026-12-06 (3b-fix): gộp/xóa/relabel mà còn 1 nhóm → GIỮ mode `groups` với nhóm
+  đó (kể cả rỗng); 0 nhóm → `'none'` (`EMPTY_DRAFT_GROUPS`); thoát chế độ chia bằng nút
+  "Không chia" tường minh (`ungroupDraft`, hooks/useMangaData.ts:480, về `'none'` giữ nguyên
+  mọi mục nháp và nhãn thật); `sanitizeDraftGroups` (utils/draftOps.ts:854) cho phép `groups`
+  với 1 nhóm; `splitDraftByTags` vẫn luôn ra ≥2 nhóm.
+- Ràng buộc bất biến: dữ liệu toàn nhãn 1 + mode `'none'` ⇒ hành vi y hệt trước Lát 3; lọc Nhóm
+  (Lát 4) không bị ảnh hưởng.
