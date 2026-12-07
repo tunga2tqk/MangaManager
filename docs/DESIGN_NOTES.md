@@ -156,6 +156,11 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   (về `'none'`, giữ nguyên mọi mục nháp và nhãn thật); gộp nhóm đổi nhãn thật của các bộ trong
   nhóm bị gộp sang nhãn nhóm đích.
 
+- (h) 2026-12-07: form tạo/sửa bộ truyện đặt "Thuộc bộ" và "Bộ nhỏ" cùng một hàng hai cột
+  flex:1 (minWidth 0), chữ nút/ô/tên bộ nhỏ xuống dòng (numberOfLines 2), nút giữ minHeight
+  44; hai khối luôn hiện cùng nhau khi sửa nên không phát sinh nhánh "khối đứng một mình
+  full width" (app/(tabs)/index.tsx, styles/homeStyles.ts).
+
 ## 8. Việc kế tiếp (chỉ danh sách)
 
 (không có)

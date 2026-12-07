@@ -1892,12 +1892,12 @@ export default function HomeScreen() {
               </View>
 
               {editingSeriesId && (
-                <>
+                <View style={styles.groupRow}>
                   <View style={styles.groupSection}>
                     <Text style={styles.label}>Thuộc bộ</Text>
                     <View style={styles.groupCurrentRow}>
                       <Ionicons name="folder-outline" size={16} color="#6366f1" />
-                      <Text style={styles.groupCurrentText}>
+                      <Text style={styles.groupCurrentText} numberOfLines={2}>
                         {formNewGroupName
                           ? `Bộ lớn mới: "${formNewGroupName}" (sẽ tạo khi lưu)`
                           : formGroupId
@@ -1938,7 +1938,7 @@ export default function HomeScreen() {
                             size={16}
                             color="#6366f1"
                           />
-                          <Text style={styles.childRowName} numberOfLines={1}>{child.name}</Text>
+                          <Text style={styles.childRowName} numberOfLines={2}>{child.name}</Text>
                           <Pressable onPress={() => handleRemoveChild(child.id)} hitSlop={8}>
                             <Ionicons name="remove-circle-outline" size={22} color="#dc2626" />
                           </Pressable>
@@ -1952,7 +1952,7 @@ export default function HomeScreen() {
                       <Text style={styles.groupActionBtnText}>Thêm bộ nhỏ</Text>
                     </Pressable>
                   </View>
-                </>
+                </View>
               )}
 
               {!formIsGroup && (
