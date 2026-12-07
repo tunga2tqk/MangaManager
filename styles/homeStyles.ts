@@ -204,8 +204,15 @@ export const styles = StyleSheet.create({
     // Chừa khoảng đáy cho thanh điều hướng 3 nút (giống createModalContent).
     paddingBottom: 24,
   },
-  groupSection: {
+  groupRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
     marginTop: 16,
+  },
+  groupSection: {
+    flex: 1,
+    minWidth: 0,
   },
   groupCurrentRow: {
     flexDirection: 'row',
@@ -247,6 +254,8 @@ export const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#4338ca',
+    textAlign: 'center',
+    flexShrink: 1,
   },
   groupDetachBtn: {
     backgroundColor: '#fef2f2',
@@ -275,6 +284,7 @@ export const styles = StyleSheet.create({
   },
   childRowName: {
     flex: 1,
+    minWidth: 0,
     fontSize: 14,
     fontWeight: '600',
     color: '#1e293b',
