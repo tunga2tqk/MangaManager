@@ -13,6 +13,7 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   `docs/DESIGN_NOTES.md` vì chính chúng nhắc chữ đó; file mới tự khớp thì bổ sung danh sách loại trừ.
 - Quy ước test: chỉ file khớp mẫu `scripts/test-*.ts` mới là script test được verify tự
   chạy. `scripts/verify.ts` và `scripts/make-history-fixture.ts` không khớp mẫu nên không chạy.
+- Quy ước log: mã ứng dụng không dùng console.log/debug/info; console.error/warn được giữ cho lỗi thật.
 
 ## 2. Mô hình dữ liệu (types/index.ts)
 

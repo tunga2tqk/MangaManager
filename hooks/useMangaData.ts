@@ -169,7 +169,7 @@ export function useMangaData() {
         draftGroupsRef.current = restoredGroups;
         setDraftGroups(restoredGroups);
       } catch (e) {
-        console.log('Failed to load data', e);
+        // bỏ qua lỗi
       } finally {
         setDataLoaded(true);
       }
