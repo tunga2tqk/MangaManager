@@ -96,6 +96,7 @@ export default function HomeScreen() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailStack, setDetailStack] = useState<string[]>([]);
   const [showDraftPanel, setShowDraftPanel] = useState(false);
+  const [returnToDraft, setReturnToDraft] = useState(false);
 
   // Lưu vị trí cuộn của danh sách lưới chính để phục hồi khi đóng màn hình chi tiết
   const scrollOffsetRef = useRef(0);
@@ -353,6 +354,7 @@ export default function HomeScreen() {
         nextStack = nextStack.slice(0, -1);
       }
       if (nextStack.length === 0) {
+        if (returnToDraft) setShowDraftPanel(true);
         goToMainScreen();
       } else {
         setDetailStack(nextStack);
@@ -402,6 +404,7 @@ export default function HomeScreen() {
     setScreen('main');
     setSelectedId(null);
     setDetailStack([]);
+    setReturnToDraft(false);
     setShowCreateModal(false);
     setShowFilterModal(false);
     // Phục hồi vị trí cuộn sau khi overlay chi tiết được tháo khỏi giao diện
@@ -416,6 +419,15 @@ export default function HomeScreen() {
     setSelectedId(id);
     setChapterFilter('all');
     setScreen('detail');
+  };
+
+  // Mở chi tiết bộ từ trang Nháp: ẩn panel (nháp nguyên vẹn, KHÔNG gọi exitDraft*),
+  // ghi nhớ returnToDraft để khi đóng chi tiết sẽ mở lại Nháp.
+  const handleOpenSeriesFromDraft = (seriesId: string) => {
+    if (!seriesList.some((s) => s.id === seriesId)) return;
+    setReturnToDraft(true);
+    setShowDraftPanel(false);
+    openDetail(seriesId);
   };
 
   // Bật/tắt bit nhãn Nhóm (1..5) cho Bộ lọc; dùng setState dạng hàm để tham chiếu ổn định.
@@ -451,13 +463,14 @@ export default function HomeScreen() {
       next = next.slice(0, -1);
     }
     if (next.length === 0) {
+      if (returnToDraft) setShowDraftPanel(true);
       goToMainScreen();
       return;
     }
     setDetailStack(next);
     setSelectedId(next[next.length - 1]);
     setChapterFilter('all');
-  }, [detailStack, seriesList, goToMainScreen]);
+  }, [detailStack, seriesList, goToMainScreen, returnToDraft]);
 
   useEffect(() => {
     const unsubscribe = (navigation as any).addListener('tabPress', () => {
@@ -2390,7 +2403,11 @@ export default function HomeScreen() {
         onConfirm={handleCropConfirm}
       />
 
-      <DraftPanel visible={showDraftPanel} onClose={() => setShowDraftPanel(false)} />
+      <DraftPanel
+        visible={showDraftPanel}
+        onClose={() => setShowDraftPanel(false)}
+        onOpenSeries={handleOpenSeriesFromDraft}
+      />
 
     </SafeAreaView>
   );

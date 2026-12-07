@@ -85,6 +85,12 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   luôn ra ≥2 nhóm.
 - Ràng buộc bất biến: dữ liệu toàn nhãn 1 + mode `'none'` ⇒ hành vi y hệt trước Lát 3; lọc Nhóm
   không bị ảnh hưởng. `DraftPanel.tsx` (UI): mode `'none'` chỉ có nút "Chia theo nhãn"; mode `'groups'` có một hàng chip cuộn ngang (Tất cả + I–V + "+") và menu "⋯" (Áp dụng nhóm này / Gộp / Xóa nhóm / Không chia); mỗi bộ có huy hiệu nhóm chạm để chuyển; lọc danh sách dùng state cục bộ `selectedGroupId` (không dùng `activeGroupId`; state `activeGroupId` còn ở logic thuần); "Bỏ cả bộ" là icon ở header thẻ.
+- Chạm TÊN bộ trong thẻ nháp → mở chi tiết bộ để xem/sửa (prop `onOpenSeries`; index.tsx đặt cờ
+  `returnToDraft`, ẩn panel `showDraftPanel=false`, KHÔNG gọi exitDraft*, nháp nguyên vẹn); đóng chi tiết
+  (nút back header hoặc Back Android, hoặc xóa bộ trong chi tiết) mà cờ còn bật → mở lại Nháp và xóa cờ
+  (qua `goToMainScreen`). Bộ `deleted` (không còn trong seriesList) không chạm được (không Pressable);
+  bộ `created`/`modified` mở bình thường. Bỏ tag "Sửa" (kind `modified`), giữ "Tạo mới"/"Đã xóa";
+  huy hiệu nhóm to hơn (minHeight 36, minWidth 64) để dễ ấn.
 - "Áp dụng tất cả" nhiều nhóm = một mục lịch sử gộp (`exitDraftApply`, useMangaData.ts:381-395);
   "Áp dụng nhóm này" nháp vẫn bật, mục lịch sử có tên nhóm (`applyDraftGroup`, :579-598).
 - `revertSeriesInfo` chỉ hoàn nguyên thông tin cấp bộ (name/tags/totalChapters/parentId/isGroup),

@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -72,6 +72,7 @@ const DraftGroupCard = React.memo(function DraftGroupCard({
   onRemoveSeries,
   groupLabel,
   onMoveSeries,
+  onOpenSeries,
 }: {
   group: DraftSeriesGroup;
   baseList: MangaSeries[];
@@ -80,31 +81,46 @@ const DraftGroupCard = React.memo(function DraftGroupCard({
   onRemoveSeries: (seriesId: string, name: string) => void;
   groupLabel?: string;
   onMoveSeries?: () => void;
+  onOpenSeries?: (seriesId: string) => void;
 }) {
   const removable = group.kind !== 'created' && group.kind !== 'deleted';
   return (
     <View style={dpStyles.groupCard}>
       <View style={dpStyles.groupHeader}>
-        <Text style={dpStyles.groupName} numberOfLines={1}>
-          {group.name}
-        </Text>
+        {onOpenSeries && group.kind !== 'deleted' ? (
+          <Pressable
+            style={dpStyles.groupNamePressable}
+            onPress={() => onOpenSeries(group.seriesId)}
+            hitSlop={{ top: 4, bottom: 4 }}
+            accessibilityLabel="Mở chi tiết bộ truyện">
+            <Text style={dpStyles.groupName} numberOfLines={1}>
+              {group.name}
+            </Text>
+          </Pressable>
+        ) : (
+          <Text style={dpStyles.groupName} numberOfLines={1}>
+            {group.name}
+          </Text>
+        )}
         {onMoveSeries ? (
           <Pressable
             style={dpStyles.groupBadge}
             onPress={onMoveSeries}
-            hitSlop={8}
+            hitSlop={{ top: 4, bottom: 4, left: 6, right: 6 }}
             accessibilityLabel="Chuyển sang nhóm">
             <Text style={dpStyles.groupBadgeText}>{groupLabel} ▾</Text>
           </Pressable>
         ) : null}
-        <View
-          style={[
-            dpStyles.kindTag,
-            group.kind === 'created' && dpStyles.kindTagCreated,
-            group.kind === 'deleted' && dpStyles.kindTagDeleted,
-          ]}>
-          <Text style={dpStyles.kindTagText}>{KIND_LABEL[group.kind]}</Text>
-        </View>
+        {group.kind !== 'modified' ? (
+          <View
+            style={[
+              dpStyles.kindTag,
+              group.kind === 'created' && dpStyles.kindTagCreated,
+              group.kind === 'deleted' && dpStyles.kindTagDeleted,
+            ]}>
+            <Text style={dpStyles.kindTagText}>{KIND_LABEL[group.kind]}</Text>
+          </View>
+        ) : null}
         <Pressable
           style={dpStyles.removeSeriesIconButton}
           onPress={() => onRemoveSeries(group.seriesId, group.name)}
@@ -133,9 +149,10 @@ const DraftGroupCard = React.memo(function DraftGroupCard({
 interface DraftPanelProps {
   visible: boolean;
   onClose: () => void;
+  onOpenSeries: (seriesId: string) => void;
 }
 
-export default function DraftPanel({ visible, onClose }: DraftPanelProps) {
+export default function DraftPanel({ visible, onClose, onOpenSeries }: DraftPanelProps) {
   const {
     seriesList,
     baseList,
@@ -165,6 +182,14 @@ export default function DraftPanel({ visible, onClose }: DraftPanelProps) {
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
 
   const [menuOpen, setMenuOpen] = useState(false);
+
+  // Khi ẩn panel (vd để mở chi tiết bộ), đóng modal con để không chồng lên màn chi tiết.
+  useEffect(() => {
+    if (!visible) {
+      setPicker(null);
+      setMenuOpen(false);
+    }
+  }, [visible]);
 
   const groups = useMemo(
     () => groupDraftItemsBySeries(baseList, seriesList, draftItems),
@@ -417,6 +442,7 @@ export default function DraftPanel({ visible, onClose }: DraftPanelProps) {
                 onMoveSeries={
                   draftGroups.mode === 'groups' ? () => openMovePicker(item.seriesId, item.name) : undefined
                 }
+                onOpenSeries={onOpenSeries}
               />
             )}
           />
@@ -574,6 +600,11 @@ const dpStyles = StyleSheet.create({
     fontWeight: '700',
     color: '#1e293b',
   },
+  groupNamePressable: {
+    flex: 1,
+    minHeight: 36,
+    justifyContent: 'center',
+  },
   kindTag: {
     backgroundColor: '#eef2ff',
     borderRadius: 8,
@@ -592,18 +623,18 @@ const dpStyles = StyleSheet.create({
     color: '#4338ca',
   },
   groupBadge: {
-    minWidth: 28,
-    minHeight: 28,
-    paddingHorizontal: 8,
+    minWidth: 64,
+    minHeight: 36,
+    paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 14,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: '#c7d2fe',
     backgroundColor: '#eef2ff',
   },
   groupBadgeText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
     color: '#4338ca',
   },
