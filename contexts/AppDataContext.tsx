@@ -300,7 +300,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         const storedExportDir = await AsyncStorage.getItem(EXPORT_DIR_URI_KEY).catch(() => null);
         setHasSavedExportDir(!!storedExportDir);
       } catch (e) {
-        console.log('Failed to load settings', e);
+        // bỏ qua lỗi
       }
     })();
   }, []);

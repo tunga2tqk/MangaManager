@@ -110,7 +110,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         }
       } else if (result.type === 'cancel') {
-        console.log('User cancelled login');
+        // người dùng hủy đăng nhập
       } else if (result.type === 'error') {
         Alert.alert('Lỗi đăng nhập Google', result.error?.description || 'Đã xảy ra lỗi khi đăng nhập.');
       }
