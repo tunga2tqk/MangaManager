@@ -26,6 +26,7 @@ import { readPickedFileText } from '@/utils/readPickedFileText';
 import { mergeImportedSeries, parseImportJson, type SkippedImportItem } from '@/utils/importOps';
 import type { AttributeGroup, MangaSeries, Chapter, SpecialChapter } from '@/types';
 import { classifySheetsResponse, interpretPingResponse } from '@/utils/sheetsResponse';
+import { isSheetEndpointConfigured } from '@/utils/sheetsEndpoint';
 import { GRID_GAP, GRID_PADDING, SCREEN_WIDTH } from '@/constants/layout';
 import {
   getChapterBaseColumns,
@@ -564,7 +565,13 @@ export default function SettingsScreen() {
                   <View style={styles.row}>
                     <Pressable
                       style={styles.primaryBtn}
-                      onPress={() => syncUserToGoogleSheets(user, backupEndpoint)}>
+                      onPress={() => {
+                        if (!isSheetEndpointConfigured(backupEndpoint)) {
+                          Alert.alert('Thiếu URL', 'Vui lòng nhập URL Google Apps Script.');
+                          return;
+                        }
+                        syncUserToGoogleSheets(user, backupEndpoint);
+                      }}>
                       <Ionicons name="sync-outline" size={16} color="#fff" />
                       <Text style={styles.primaryBtnText}>Đồng bộ Sheet</Text>
                     </Pressable>
