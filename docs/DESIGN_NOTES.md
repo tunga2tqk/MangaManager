@@ -161,6 +161,7 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   flex:1 (minWidth 0), chữ nút/ô/tên bộ nhỏ xuống dòng (numberOfLines 2), nút giữ minHeight
   44; hai khối luôn hiện cùng nhau khi sửa nên không phát sinh nhánh "khối đứng một mình
   full width" (app/(tabs)/index.tsx, styles/homeStyles.ts).
+- (i) 2026-12-08: nút "Đồng bộ Sheet" khi URL trống giờ báo "Vui lòng nhập URL Google Apps Script." (Alert "Thiếu URL") như Sao lưu/Khôi phục — ĐÃ CÀI (app/(tabs)/settings.tsx, utils/sheetsEndpoint.ts, scripts/test-sheets-endpoint.ts).
 
 ## 8. Việc kế tiếp (chỉ danh sách)
 
