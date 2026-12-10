@@ -497,16 +497,6 @@ export function useMangaData() {
     return true;
   }, [flushNow]);
 
-  /** Đặt nhóm đang chọn. */
-  const setActiveDraftGroup = useCallback((id: string) => {
-    const g = draftGroupsRef.current;
-    if (g.mode !== 'groups' || !g.groups.some((x) => x.id === id)) return;
-    const next = { ...g, activeGroupId: id };
-    draftGroupsRef.current = next;
-    setDraftGroups(next);
-    void flushNow();
-  }, [flushNow]);
-
   /** Chuyển bộ (cả cụm cha-con) sang nhóm; trả số bộ bị kéo theo. Nhãn thật đổi theo nhãn nhóm đích. */
   const moveDraftSeriesToGroup = useCallback(
     (seriesId: string, groupId: string): { movedCount: number } => {
@@ -788,7 +778,6 @@ export function useMangaData() {
     startSplitGroups,
     ungroupDraft,
     addDraftGroup,
-    setActiveDraftGroup,
     moveDraftSeriesToGroup,
     mergeDraftGroups,
     removeDraftGroup,

@@ -47,8 +47,8 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   Sao lưu Sheets KHÔNG chứa nháp: payload gửi gồm `seriesList/history/attributeGroups/user`,
   không có `draft` (contexts/AppDataContext.tsx:505-521).
 - `utils/draftOps.ts` (hàm thuần; test ở scripts/test-draft.ts): `MAX_DRAFT_GROUPS = 5`
-  (:33); `DraftGroupsState` = `{ mode:'none'|'groups', groups, seriesToGroup, activeGroupId }`
-  (:41-46), `seriesToGroup` là nguồn chân lý duy nhất (comment :44). `revertSeries` hoàn
+  (:33); `DraftGroupsState` = `{ mode:'none'|'groups', groups, seriesToGroup }`
+  (:41-45), `seriesToGroup` là nguồn chân lý duy nhất (comment :44). `revertSeries` hoàn
   nguyên cả cụm cha-con (`seriesComponent`, :571-599); revert từng phần dựng op
   gộp `"draft-remaining-<seriesId>"` (:1031). `totalChapters` là thông tin cấp bộ
   (`infoChanged` không tính nhãn/ảnh, :105). Mọi hàm revert GIỮ ảnh + `groupTag` hiện
@@ -64,7 +64,7 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   utils/draftOps.ts:441), nhãn La Mã I–V suy từ id (`groupTagOfId`, :446; `getGroupLabel`,
   :461). `groups` luôn sắp theo nhãn tăng dần, cho phép thiếu nhóm giữa chừng;
   `MAX_DRAFT_GROUPS = 5` (:33). `seriesToGroup` là nguồn chân lý duy nhất (seriesId →
-  groupId, :44); `activeGroupId` còn trong state nhưng KHÔNG dùng để gán nhóm cho bộ mới vào nháp.
+  groupId, :44).
 - Nháp KHÔNG tự chia: bật nháp giữ `mode:'none'` dù có nhiều nhãn. Nút chia (`startSplitGroups`,
   useMangaData.ts:466-477 → `splitDraftByTags`, draftOps.ts:701-730) chia theo các nhãn đang có
   trong nháp; cụm cha-con lấy nhãn của bộ vào nháp ĐẦU TIÊN (bộ bị xóa lấy nhãn từ `baseListOf`);
@@ -85,7 +85,7 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   thật); `sanitizeDraftGroups` (:854-877) cho phép `groups` với 1 nhóm; `splitDraftByTags` vẫn
   luôn ra ≥2 nhóm.
 - Ràng buộc bất biến: dữ liệu toàn nhãn 1 + mode `'none'` ⇒ hành vi y hệt trước Lát 3; lọc Nhóm
-  không bị ảnh hưởng. `DraftPanel.tsx` (UI): mode `'none'` chỉ có nút "Chia theo nhãn"; mode `'groups'` có một hàng chip cuộn ngang (Tất cả + I–V + "+") và menu "⋯" (Áp dụng nhóm này / Gộp / Xóa nhóm / Không chia); mỗi bộ có huy hiệu nhóm chạm để chuyển; lọc danh sách dùng state cục bộ `selectedGroupId` (không dùng `activeGroupId`; state `activeGroupId` còn ở logic thuần); "Bỏ cả bộ" là icon ở header thẻ.
+  không bị ảnh hưởng. `DraftPanel.tsx` (UI): mode `'none'` chỉ có nút "Chia theo nhãn"; mode `'groups'` có một hàng chip cuộn ngang (Tất cả + I–V + "+") và menu "⋯" (Áp dụng nhóm này / Gộp / Xóa nhóm / Không chia); mỗi bộ có huy hiệu nhóm chạm để chuyển; lọc danh sách dùng state cục bộ `selectedGroupId`; "Bỏ cả bộ" là icon ở header thẻ.
 - Chạm TÊN bộ trong thẻ nháp → mở chi tiết bộ để xem/sửa (prop `onOpenSeries`; index.tsx đặt cờ
   `returnToDraft`, ẩn panel `showDraftPanel=false`, KHÔNG gọi exitDraft*, nháp nguyên vẹn); đóng chi tiết
   (nút back header hoặc Back Android, hoặc xóa bộ trong chi tiết) mà cờ còn bật → mở lại Nháp và xóa cờ
@@ -162,6 +162,7 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   44; hai khối luôn hiện cùng nhau khi sửa nên không phát sinh nhánh "khối đứng một mình
   full width" (app/(tabs)/index.tsx, styles/homeStyles.ts).
 - (i) 2026-12-08: nút "Đồng bộ Sheet" khi URL trống giờ báo "Vui lòng nhập URL Google Apps Script." (Alert "Thiếu URL") như Sao lưu/Khôi phục — ĐÃ CÀI (app/(tabs)/settings.tsx, utils/sheetsEndpoint.ts, scripts/test-sheets-endpoint.ts).
+- (j) 2026-12-09: bỏ khái niệm `activeGroupId` và hàm `setActiveDraftGroup` khỏi state nháp — `DraftGroupsState` giờ = `{ mode, groups, seriesToGroup }`; lọc nhóm trong DraftPanel dùng state cục bộ `selectedGroupId`; file nháp cũ còn trường thừa thì được bỏ qua, lần ghi sau tự hết.
 
 ## 8. Việc kế tiếp (chỉ danh sách)
 

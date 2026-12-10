@@ -245,7 +245,6 @@ const groupsForCount: DraftGroupsState = {
   mode: 'groups',
   groups: [{ id: 'g1' }, { id: 'g2' }],
   seriesToGroup: { s1: 'g1' },
-  activeGroupId: 'g1',
 };
 const countByGroup = countDraftByGroup([sChOwned], [chOp], groupsForCount);
 assert(countByGroup['g1'] === 1 && (countByGroup['g2'] ?? 0) === 0, 'đếm: countDraftByGroup gán đúng nhóm');
@@ -280,11 +279,11 @@ assert(removedLast.groups.length === 4 && removedLast.groups[removedLast.groups.
 
 const twoOnly = removeGroupState(gA, 'g1');
 assert(
-  twoOnly.mode === 'groups' && twoOnly.groups.length === 1 && twoOnly.groups[0].id === 'g2' && twoOnly.activeGroupId === 'g2' && Object.keys(twoOnly.seriesToGroup).length === 0,
-  'nhóm: xóa 1 trong 2 nhóm => còn 1 nhóm giữ mode groups (active = nhóm còn lại)',
+  twoOnly.mode === 'groups' && twoOnly.groups.length === 1 && twoOnly.groups[0].id === 'g2' && Object.keys(twoOnly.seriesToGroup).length === 0,
+  'nhóm: xóa 1 trong 2 nhóm => còn 1 nhóm giữ mode groups',
 );
 
-const gEmptyKept: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g3' }, { id: 'g2' }], seriesToGroup: { a: 'g1' }, activeGroupId: 'g1' };
+const gEmptyKept: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g3' }, { id: 'g2' }], seriesToGroup: { a: 'g1' } };
 const gRemoveY = removeGroupState(gEmptyKept, 'g3');
 assert(
   gRemoveY.groups.length === 2 && gRemoveY.groups.map((x) => x.id).join(',') === 'g1,g2' && gRemoveY.seriesToGroup['a'] === 'g1',
@@ -299,24 +298,25 @@ assert(gNoopMerge === gD, 'nhóm: gộp nhóm không tồn tại là no-op');
 
 const merged = mergeGroups(gA, 'g1', 'g2');
 assert(
-  merged.mode === 'groups' && merged.groups.length === 1 && merged.groups[0].id === 'g2' && merged.activeGroupId === 'g2',
-  'nhóm: gộp 2 nhóm còn 1 => giữ mode groups 1 nhóm đúng activeGroupId',
+  merged.mode === 'groups' && merged.groups.length === 1 && merged.groups[0].id === 'g2',
+  'nhóm: gộp 2 nhóm còn 1 => giữ mode groups',
 );
+assert(!('activeGroupId' in twoOnly) && !('activeGroupId' in merged), 'nhóm: xóa/gộp không còn khóa activeGroupId');
 
 // Xóa nhóm cuối cùng → 0 nhóm → về 'none'.
-const oneGroupOnly: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g2' }], seriesToGroup: { a: 'g2' }, activeGroupId: 'g2' };
+const oneGroupOnly: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g2' }], seriesToGroup: { a: 'g2' } };
 const removedLastOnly = removeGroupState(oneGroupOnly, 'g2');
-assert(removedLastOnly.mode === 'none' && removedLastOnly.groups.length === 0 && Object.keys(removedLastOnly.seriesToGroup).length === 0 && removedLastOnly.activeGroupId === null, 'nhóm: xóa nhóm cuối cùng => về none');
+assert(removedLastOnly.mode === 'none' && removedLastOnly.groups.length === 0 && Object.keys(removedLastOnly.seriesToGroup).length === 0, 'nhóm: xóa nhóm cuối cùng => về none');
 
 // "Không chia" (clearDraftGroupsState) → 'none', seriesToGroup rỗng.
 const cleared = clearDraftGroupsState();
-assert(cleared.mode === 'none' && cleared.groups.length === 0 && Object.keys(cleared.seriesToGroup).length === 0 && cleared.activeGroupId === null, 'nhóm: clearDraftGroupsState (Không chia) => none, seriesToGroup rỗng');
+assert(cleared.mode === 'none' && cleared.groups.length === 0 && Object.keys(cleared.seriesToGroup).length === 0, 'nhóm: clearDraftGroupsState (Không chia) => none, seriesToGroup rỗng');
 
 const labels = [getGroupLabel(gD, 'g1'), getGroupLabel(gD, 'g2'), getGroupLabel(gD, 'g3'), getGroupLabel(gD, 'g4'), getGroupLabel(gD, 'g5')];
 assert(labels.join(',') === 'I,II,III,IV,V', 'nhóm: nhãn I..V theo id g1..g5');
 assert(getGroupLabel(gD, 'NOPE') === null, 'nhóm: nhãn nhóm không tồn tại => null');
 
-const relabeled = relabelGroups({ mode: 'groups', groups: [{ id: 'g2' }, { id: 'g1' }, { id: 'g1' }, { id: 'NOPE' }], seriesToGroup: { a: 'g1', b: 'NOPE' }, activeGroupId: 'g2' });
+const relabeled = relabelGroups({ mode: 'groups', groups: [{ id: 'g2' }, { id: 'g1' }, { id: 'g1' }, { id: 'NOPE' }], seriesToGroup: { a: 'g1', b: 'NOPE' } });
 assert(
   relabeled.groups.map((x) => x.id).join(',') === 'g1,g2' &&
     relabeled.seriesToGroup['a'] === 'g1' &&
@@ -352,12 +352,12 @@ const compLeaf = seriesComponent(deleteMid, [delMidOp], 'leaf');
 assert(compLeaf.includes('mid') && compLeaf.includes('leaf') && !compLeaf.includes('g'), 'cụm: cha bị xóa kéo con lên => cùng cụm (không gồm ông)');
 
 // moveSeriesToGroup chuyển cả cụm
-const clusterGroups: DraftGroupsState = { mode: 'groups', groups: [{ id: 'G1' }, { id: 'G2' }], seriesToGroup: { p: 'G1', 'c-new': 'G1' }, activeGroupId: 'G1' };
+const clusterGroups: DraftGroupsState = { mode: 'groups', groups: [{ id: 'G1' }, { id: 'G2' }], seriesToGroup: { p: 'G1', 'c-new': 'G1' } };
 const movedCluster = moveSeriesToGroup(pcList, [pcOp], clusterGroups, 'p', 'G2');
 assert(movedCluster.seriesToGroup['p'] === 'G2' && movedCluster.seriesToGroup['c-new'] === 'G2', 'cụm: chuyển cha thì cả cụm đi theo');
 
 // validateGroups bắt vi phạm cố tình dựng
-const violating: DraftGroupsState = { mode: 'groups', groups: [{ id: 'G1' }, { id: 'G2' }], seriesToGroup: { p: 'G1', 'c-new': 'G2' }, activeGroupId: 'G1' };
+const violating: DraftGroupsState = { mode: 'groups', groups: [{ id: 'G1' }, { id: 'G2' }], seriesToGroup: { p: 'G1', 'c-new': 'G2' } };
 const violations = validateGroups(pcList, [pcOp], violating);
 assert(violations.length === 1 && violations[0].groups.length === 2, 'cụm: validateGroups bắt vi phạm cố tình dựng');
 
@@ -366,7 +366,7 @@ const assigned = assignSeriesToGroup(pcList, [pcOp], clusterGroups, 'p');
 assert(assigned.seriesToGroup['p'] === 'G1', 'cụm: bộ đã có nhóm giữ nguyên nhóm');
 
 // assign: bộ mới theo nhãn của bộ (thiếu nhãn => nhóm 1)
-const noGroupState: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: {}, activeGroupId: 'g2' };
+const noGroupState: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: {} };
 const assignedNew = assignSeriesToGroup([sChOwned], [chOp], noGroupState, 's1');
 assert(assignedNew.seriesToGroup['s1'] === 'g1', 'cụm: bộ mới vào nhóm theo nhãn (thiếu => nhóm 1)');
 
@@ -472,7 +472,7 @@ assert(
 
 // ---------- Hoàn nguyên nhóm ----------
 
-const twoGroupState: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: { s1: 'g1', s2: 'g2' }, activeGroupId: 'g1' };
+const twoGroupState: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: { s1: 'g1', s2: 'g2' } };
 const revG1 = revertGroup(twoOn, [twoOp], twoGroupState, 'g1');
 assert(
   revG1.list.find((s) => s.id === 's1')?.chapters[0].status === 'missing' &&
@@ -485,7 +485,7 @@ const createdParent = makeSeries({ id: 'np', name: 'Cha mới', isGroup: true, t
 const movedChild = { ...baseOldChild, parentId: 'np' };
 const parentChildList = [movedChild, createdParent];
 const parentChildOp = opBetween('op-np', 'tạo cha mới + con', [baseOldChild], parentChildList);
-const parentChildGroups: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: { np: 'g1', oc: 'g1' }, activeGroupId: 'g1' };
+const parentChildGroups: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: { np: 'g1', oc: 'g1' } };
 const revParentChild = revertGroup(parentChildList, [parentChildOp], parentChildGroups, 'g1');
 assert(
   !revParentChild.list.some((s) => s.id === 'np') &&
@@ -493,13 +493,13 @@ assert(
   'revert nhóm: nhóm có cha tạo mới + con => hoàn nguyên cả hai',
 );
 
-const emptyGroupState: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: { s1: 'g1' }, activeGroupId: 'g1' };
+const emptyGroupState: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: { s1: 'g1' } };
 const revEmpty = revertGroup(twoOn, [twoOp], emptyGroupState, 'g2');
 assert(sameList(revEmpty.list, twoOn) && revEmpty.ops.length === 1, 'revert nhóm: nhóm rỗng là no-op');
 
 const removeRevert = removeGroupAndRevert(twoOn, [twoOp], twoGroupState, 'g1');
 assert(
-  removeRevert.groups.mode === 'groups' && removeRevert.groups.groups.length === 1 && removeRevert.groups.groups[0].id === 'g2' && removeRevert.groups.activeGroupId === 'g2' &&
+  removeRevert.groups.mode === 'groups' && removeRevert.groups.groups.length === 1 && removeRevert.groups.groups[0].id === 'g2' &&
     removeRevert.list.find((s) => s.id === 's1')?.chapters[0].status === 'missing',
   'revert nhóm: removeGroupAndRevert hoàn nguyên + xóa nhóm, còn 1 nhóm giữ mode groups',
 );
@@ -534,7 +534,7 @@ assert(
   'ảnh: revertChapter giữ ảnh hiện tại',
 );
 
-const imgGroupState: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: { img1: 'g1' }, activeGroupId: 'g1' };
+const imgGroupState: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: { img1: 'g1' } };
 const revImgGroup = revertGroup([sWithNewImage], [imageToggleOp, imageNoneOp], imgGroupState, 'g1');
 assert(
   revImgGroup.list.find((s) => s.id === 'img1')?.coverImageUri === 'new.jpg' &&
@@ -588,7 +588,7 @@ assert(
   revTagAll.list.find((s) => s.id === 'tag-rev')?.groupTag === 3 && revTagAll.list.find((s) => s.id === 'tag-rev')?.name === 'A',
   'nhãn: revertAll giữ nhãn hiện tại 3',
 );
-const tagGroupState: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }], seriesToGroup: { 'tag-rev': 'g1' }, activeGroupId: 'g1' };
+const tagGroupState: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }], seriesToGroup: { 'tag-rev': 'g1' } };
 const revTagGroup = revertGroup([tagRevAfter], [tagRevOp], tagGroupState, 'g1');
 assert(revTagGroup.list.find((s) => s.id === 'tag-rev')?.groupTag === 3, 'nhãn: revertGroup giữ nhãn hiện tại 3');
 const revTagRemove = removeGroupAndRevert([tagRevAfter], [tagRevOp], tagGroupState, 'g1');
@@ -653,7 +653,7 @@ assert(delSpApply.applied.length === 1, 'xóa sp nháp: applyAll chốt đúng 1
 
 // ---------- Áp dụng ----------
 
-const applyTwoState: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: { s1: 'g1', s2: 'g2' }, activeGroupId: 'g1' };
+const applyTwoState: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: { s1: 'g1', s2: 'g2' } };
 const applyG1 = applyGroup(twoOn, [twoOp], applyTwoState, 'g1');
 assert(
   applyG1.applied.length === 1 && applyG1.applied[0].changes.length === 1 && applyG1.applied[0].changes[0].id === 's1',
@@ -945,6 +945,20 @@ assert(brokenParsed.ops.length === 1, 'parseDraft: giữ đúng op hợp lệ');
 assert(brokenParsed.ops[0].changes.length === 1 && brokenParsed.ops[0].changes[0].id === 'ok-1', 'parseDraft: giữ đúng change hợp lệ');
 assert(brokenParsed.droppedCount === 4, 'parseDraft: đếm đúng số mục hỏng bị bỏ');
 
+// File cũ còn trường activeGroupId thừa → parse bỏ field, phần còn lại nguyên vẹn.
+const oldFileDraft = parseDraft({
+  draftMode: true,
+  ops: [],
+  groups: { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: { a: 'g1' }, activeGroupId: 'g1' },
+});
+assert(
+  !('activeGroupId' in oldFileDraft.groups) &&
+    JSON.stringify(oldFileDraft.groups.groups.map((x) => x.id)) === JSON.stringify(['g1', 'g2']) &&
+    JSON.stringify(oldFileDraft.groups.seriesToGroup) === JSON.stringify({ a: 'g1' }) &&
+    oldFileDraft.groups.mode === 'groups',
+  'parseDraft: file cũ có activeGroupId thừa → bỏ field, phần còn lại nguyên vẹn',
+);
+
 // deepFreeze mọi tham số → không mutate (nếu mutate sẽ throw TypeError trong strict mode).
 const frzListAfter = deepFreeze([
   makeSeries({ id: 'frz', name: 'F2', totalChapters: 1, chapters: [ch(1)] }),
@@ -1171,7 +1185,6 @@ const ngMany: DraftGroupsState = {
   mode: 'groups',
   groups: [{ id: 'g1' }, { id: 'g2' }, { id: 'g3' }],
   seriesToGroup: {},
-  activeGroupId: 'g1',
 };
 assert(nextGroupId(ngMany) === 'g4', 'nextGroupId: bỏ qua g1..g3 → g4');
 
@@ -1191,7 +1204,6 @@ const lgGroups: DraftGroupsState = {
   mode: 'groups',
   groups: [{ id: 'g1' }, { id: 'g2' }],
   seriesToGroup: { a: 'g1', b: 'g1' },
-  activeGroupId: 'g1',
 };
 const lgIds = listDraftGroupSeriesIds(lgList, [lgOp], lgGroups, 'g1');
 assert(JSON.stringify(lgIds) === JSON.stringify(['a']), 'listDraftGroupSeriesIds: bộ net-zero bị loại khỏi nhóm');
@@ -1204,7 +1216,6 @@ const lmGroups: DraftGroupsState = {
   mode: 'groups',
   groups: [{ id: 'g1' }, { id: 'g2' }],
   seriesToGroup: { m: 'g1' },
-  activeGroupId: 'g1',
 };
 assert(listDraftGroupSeriesIds(lmList, [lmOp], lmGroups, 'g1').length === 1, 'listDraftGroupSeriesIds: nhiều mục một bộ chỉ đếm một bộ');
 
@@ -1214,16 +1225,15 @@ assert(
   'sanitize: mode none giữ nguyên',
 );
 
-// sanitize: activeGroupId rỗng → chọn nhóm đầu.
+// sanitize: seriesToGroup rỗng vẫn giữ mode 'groups'.
 const svList = [makeSeries({ id: 's1' }), makeSeries({ id: 's2' })];
 const svGroups: DraftGroupsState = {
   mode: 'groups',
   groups: [{ id: 'g1' }, { id: 'g2' }],
   seriesToGroup: {},
-  activeGroupId: null,
 };
 const svSan = sanitizeDraftGroups(svList, [], svGroups);
-assert(svSan.mode === 'groups' && svSan.activeGroupId === 'g1', 'sanitize: activeGroupId rỗng → nhóm đầu');
+assert(svSan.mode === 'groups', 'sanitize: seriesToGroup rỗng vẫn giữ mode groups');
 
 // sanitize: 1 nhóm hợp lệ → giữ mode 'groups' (không tự về 'none').
 const sOneList = [makeSeries({ id: 's1' }), makeSeries({ id: 's2' })];
@@ -1231,10 +1241,9 @@ const sOneGroups: DraftGroupsState = {
   mode: 'groups',
   groups: [{ id: 'g1' }],
   seriesToGroup: { s1: 'g1' },
-  activeGroupId: 'g1',
 };
 const sOneSan = sanitizeDraftGroups(sOneList, [], sOneGroups);
-assert(sOneSan.mode === 'groups' && sOneSan.groups.length === 1 && sOneSan.groups[0].id === 'g1' && sOneSan.activeGroupId === 'g1', 'sanitize: 1 nhóm hợp lệ → giữ mode groups');
+assert(sOneSan.mode === 'groups' && sOneSan.groups.length === 1 && sOneSan.groups[0].id === 'g1', 'sanitize: 1 nhóm hợp lệ → giữ mode groups');
 
 // sanitize: bỏ bộ không còn tồn tại (không trong list, không trong nháp).
 const ssList = [makeSeries({ id: 'keep' })];
@@ -1242,7 +1251,6 @@ const ssGroups: DraftGroupsState = {
   mode: 'groups',
   groups: [{ id: 'g1' }, { id: 'g2' }],
   seriesToGroup: { gone: 'g1', keep: 'g2' },
-  activeGroupId: 'g1',
 };
 const ssSan = sanitizeDraftGroups(ssList, [], ssGroups);
 assert(
@@ -1258,7 +1266,6 @@ const sdGroups: DraftGroupsState = {
   mode: 'groups',
   groups: [{ id: 'g1' }, { id: 'g2' }],
   seriesToGroup: { gone: 'g1' },
-  activeGroupId: 'g1',
 };
 assert(
   sanitizeDraftGroups(sdList, [sdOp], sdGroups).seriesToGroup.gone === 'g1',
@@ -1279,7 +1286,6 @@ const sbGroups: DraftGroupsState = {
   mode: 'groups',
   groups: [{ id: 'g1' }, { id: 'g2' }],
   seriesToGroup: { p: 'g1', c: 'g2' },
-  activeGroupId: 'g1',
 };
 const sbSan = sanitizeDraftGroups(sbList, [sbOp], sbGroups);
 assert(sbSan.mode === 'none' && sbSan.groups.length === 0, 'sanitize: cụm cha-con tách nhóm → về không chia');
@@ -1291,7 +1297,7 @@ const splitOp = opBetween('split', 'sửa', splitBase, splitList, 'deferred');
 let splitGroups = addGroup(EMPTY_DRAFT_GROUPS, 'g1');
 const splitSeriesToGroup = { ...splitGroups.seriesToGroup };
 for (const item of listDraftItems(splitList, [splitOp])) splitSeriesToGroup[item.seriesId] = 'g1';
-splitGroups = { ...splitGroups, seriesToGroup: splitSeriesToGroup, activeGroupId: 'g1' };
+splitGroups = { ...splitGroups, seriesToGroup: splitSeriesToGroup };
 assert(splitGroups.mode === 'groups' && splitGroups.groups.length === 2, 'chia nhóm: addGroup từ none tạo 2 nhóm');
 assert(
   splitGroups.seriesToGroup.s1 === 'g1' && splitGroups.seriesToGroup.s2 === 'g1',
@@ -1340,7 +1346,7 @@ assert(
   'groupTagOfId: id ngoài g1..g5 → null',
 );
 
-const glMid: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g3' }], seriesToGroup: {}, activeGroupId: 'g1' };
+const glMid: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g3' }], seriesToGroup: {} };
 assert(
   getGroupLabel(glMid, 'g1') === 'I' && getGroupLabel(glMid, 'g3') === 'III',
   'getGroupLabel: theo id (thiếu giữa g2 → vẫn III)',
@@ -1348,7 +1354,7 @@ assert(
 assert(getGroupLabel(glMid, 'g2') === null, 'getGroupLabel: id không có trong groups → null');
 
 assert(
-  nextGroupId({ mode: 'groups', groups: [{ id: 'g1' }, { id: 'g3' }], seriesToGroup: {}, activeGroupId: 'g1' }) === 'g2',
+  nextGroupId({ mode: 'groups', groups: [{ id: 'g1' }, { id: 'g3' }], seriesToGroup: {} }) === 'g2',
   'nextGroupId: thiếu giữa → g2',
 );
 assert(
@@ -1356,19 +1362,18 @@ assert(
     mode: 'groups',
     groups: [{ id: 'g1' }, { id: 'g2' }, { id: 'g3' }, { id: 'g4' }, { id: 'g5' }],
     seriesToGroup: {},
-    activeGroupId: 'g1',
   }) === 'g6',
   'nextGroupId: đủ 5 → g6',
 );
 
 const agNoneInv = addGroup(EMPTY_DRAFT_GROUPS, 'X');
 assert(
-  agNoneInv.mode === 'groups' && agNoneInv.groups.map((x) => x.id).join(',') === 'g1,g2' && agNoneInv.activeGroupId === 'g1',
+  agNoneInv.mode === 'groups' && agNoneInv.groups.map((x) => x.id).join(',') === 'g1,g2',
   'addGroup: none + id không hợp lệ → g1, g2',
 );
-const agInv = addGroup({ mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: {}, activeGroupId: 'g1' }, 'A');
+const agInv = addGroup({ mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: {} }, 'A');
 assert(agInv.groups.length === 2, 'addGroup: id không hợp lệ bị bỏ qua');
-const agDup = addGroup({ mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: {}, activeGroupId: 'g1' }, 'g2');
+const agDup = addGroup({ mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: {} }, 'g2');
 assert(agDup.groups.length === 2, 'addGroup: id đã tồn tại bị bỏ qua');
 
 const spBase = [
@@ -1386,16 +1391,17 @@ assert(
   'splitDraftByTags: nhiều nhãn → g1,g3',
 );
 assert(
-  spSplit.seriesToGroup['sp-a'] === 'g1' && spSplit.seriesToGroup['sp-b'] === 'g3' && spSplit.activeGroupId === 'g1',
-  'splitDraftByTags: gán theo nhãn, active = nhãn nhỏ nhất',
+  spSplit.seriesToGroup['sp-a'] === 'g1' && spSplit.seriesToGroup['sp-b'] === 'g3',
+  'splitDraftByTags: gán theo nhãn',
 );
+assert(!('activeGroupId' in spSplit), 'splitDraftByTags: kết quả không còn khóa activeGroupId');
 
 const sp1Base = [makeSeries({ id: 'sp-c', totalChapters: 1, chapters: [ch(1)], groupTag: 2 })];
 const sp1List = [makeSeries({ id: 'sp-c', totalChapters: 1, chapters: [ch(1, 'owned')], groupTag: 2 })];
 const sp1Op = opBetween('sp1-op', 'đổi', sp1Base, sp1List, 'deferred');
 const sp1Split = splitDraftByTags(sp1List, [sp1Op], EMPTY_DRAFT_GROUPS);
 assert(
-  sp1Split.groups.map((x) => x.id).join(',') === 'g2,g3' && sp1Split.seriesToGroup['sp-c'] === 'g2' && sp1Split.activeGroupId === 'g2',
+  sp1Split.groups.map((x) => x.id).join(',') === 'g2,g3' && sp1Split.seriesToGroup['sp-c'] === 'g2',
   'splitDraftByTags: 1 nhãn → 2 nhóm (nhãn kế rỗng)',
 );
 assert(sp1Split.groups.length >= 2, 'splitDraftByTags: 1 nhãn vẫn tạo ≥2 nhóm (không đổi hành vi)');
@@ -1435,13 +1441,13 @@ const delTagOp = opBetween('del-op', 'xóa', delBase, [], 'deferred');
 const delSplit = splitDraftByTags([], [delTagOp], EMPTY_DRAFT_GROUPS);
 assert(delSplit.seriesToGroup['del-d'] === 'g3', 'splitDraftByTags: bộ bị xóa lấy nhãn từ base');
 
-const spAlready: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: {}, activeGroupId: 'g1' };
+const spAlready: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: {} };
 assert(splitDraftByTags(spList, [spTagOp], spAlready) === spAlready, 'splitDraftByTags: mode groups → trả nguyên');
 
 const asTagBase = [makeSeries({ id: 'as-t4', totalChapters: 1, chapters: [ch(1)], groupTag: 4 })];
 const asTagList = [makeSeries({ id: 'as-t4', totalChapters: 1, chapters: [ch(1, 'owned')], groupTag: 4 })];
 const asTagOp = opBetween('as-tag', 'đổi', asTagBase, asTagList, 'deferred');
-const asTagG: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: {}, activeGroupId: 'g2' };
+const asTagG: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: {} };
 const asTagRes = assignSeriesToGroup(asTagList, [asTagOp], asTagG, 'as-t4');
 assert(
   asTagRes.seriesToGroup['as-t4'] === 'g4' && asTagRes.groups.map((x) => x.id).join(',') === 'g1,g2,g4',
@@ -1458,14 +1464,14 @@ const rtList = [
   makeSeries({ id: 'rt-c', parentId: 'rt-p', totalChapters: 1, chapters: [ch(1, 'owned')], groupTag: 1 }),
 ];
 const rtOp = opBetween('rt-op', 'đổi cụm', rtBase, rtList, 'deferred');
-const rtG: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: { 'rt-p': 'g1', 'rt-c': 'g1' }, activeGroupId: 'g1' };
+const rtG: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: { 'rt-p': 'g1', 'rt-c': 'g1' } };
 const rtRes = retagClusterInGroups(rtList, [rtOp], rtG, 'rt-p', 3);
 assert(rtRes.seriesToGroup['rt-p'] === 'g3' && rtRes.seriesToGroup['rt-c'] === 'g3', 'retagClusterInGroups: dời cả cụm sang g3');
 assert(rtRes.groups.map((x) => x.id).join(',') === 'g1,g2,g3', 'retagClusterInGroups: tạo nhóm thiếu, sắp theo nhãn');
 assert(rtRes.mode === 'groups' && rtRes.groups.some((x) => x.id === 'g1'), 'retagClusterInGroups: nhóm cũ rỗng vẫn giữ, không về none');
 assert(rtList[1].groupTag === 1, 'retagClusterInGroups: không đổi nhãn thật của thành viên khác');
 
-const rtNoEntry: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: {}, activeGroupId: 'g1' };
+const rtNoEntry: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1' }, { id: 'g2' }], seriesToGroup: {} };
 assert(retagClusterInGroups(rtList, [rtOp], rtNoEntry, 'rt-p', 3) === rtNoEntry, 'retagClusterInGroups: bộ không có trong seriesToGroup → trả nguyên');
 assert(retagClusterInGroups(rtList, [rtOp], EMPTY_DRAFT_GROUPS, 'rt-p', 3) === EMPTY_DRAFT_GROUPS, 'retagClusterInGroups: mode none → trả nguyên');
 
@@ -1478,7 +1484,7 @@ const mvList = [
   makeSeries({ id: 'mv-2', parentId: 'mv-1', totalChapters: 1, chapters: [ch(1, 'owned')], groupTag: 3 }),
 ];
 const mvOp = opBetween('mv-op', 'đổi cụm', mvBase, mvList, 'deferred');
-const mvG: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g2' }, { id: 'g3' }], seriesToGroup: { 'mv-1': 'g2', 'mv-2': 'g2' }, activeGroupId: 'g2' };
+const mvG: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g2' }, { id: 'g3' }], seriesToGroup: { 'mv-1': 'g2', 'mv-2': 'g2' } };
 const mvRes = getTagMovesForGroupMove(mvList, [mvOp], mvG, 'mv-1', 'g2');
 assert(mvRes.length === 1 && mvRes[0].seriesId === 'mv-2' && mvRes[0].tag === 2, 'getTagMovesForGroupMove: bộ đã đúng nhãn bị bỏ, còn lại đổi về n');
 assert(getTagMovesForGroupMove(mvList, [mvOp], mvG, 'mv-1', 'g6').length === 0, 'getTagMovesForGroupMove: nhóm đích không hợp lệ → []');
@@ -1501,7 +1507,6 @@ const mgG: DraftGroupsState = {
   mode: 'groups',
   groups: [{ id: 'g1' }, { id: 'g2' }, { id: 'g5' }],
   seriesToGroup: { 'mg-a': 'g1', 'mg-b': 'g1', 'mg-c': 'g1', 'mg-d': 'g2' },
-  activeGroupId: 'g1',
 };
 const mgRes = getTagMovesForGroupMerge(mgList, [mgOp], mgG, 'g1', 'g2');
 assert(
@@ -1516,14 +1521,14 @@ assert(getTagMovesForGroupMerge(mgList, [mgOp], mgG, 'gX', 'g2').length === 0, '
 assert(getTagMovesForGroupMerge(mgList, [mgOp], mgG, 'g1', 'g1').length === 0, 'getTagMovesForGroupMerge: fromId = intoId → []');
 assert(getTagMovesForGroupMerge(mgList, [mgOp], EMPTY_DRAFT_GROUPS, 'g1', 'g2').length === 0, 'getTagMovesForGroupMerge: mode none → []');
 
-const rlSort = relabelGroups({ mode: 'groups', groups: [{ id: 'g3' }, { id: 'g1' }, { id: 'NOPE' }], seriesToGroup: { x: 'g3', y: 'NOPE' }, activeGroupId: 'g3' });
+const rlSort = relabelGroups({ mode: 'groups', groups: [{ id: 'g3' }, { id: 'g1' }, { id: 'NOPE' }], seriesToGroup: { x: 'g3', y: 'NOPE' } });
 assert(
   rlSort.groups.map((x) => x.id).join(',') === 'g1,g3' && rlSort.seriesToGroup.x === 'g3' && rlSort.seriesToGroup.y === undefined,
   'relabelGroups: bỏ id không hợp lệ, sắp theo nhãn, dọn seriesToGroup trỏ nhóm lỗi',
 );
-const rlOne = relabelGroups({ mode: 'groups', groups: [{ id: 'g1' }, { id: 'NOPE' }], seriesToGroup: { x: 'g1' }, activeGroupId: 'g1' });
+const rlOne = relabelGroups({ mode: 'groups', groups: [{ id: 'g1' }, { id: 'NOPE' }], seriesToGroup: { x: 'g1' } });
 assert(
-  rlOne.mode === 'groups' && rlOne.groups.length === 1 && rlOne.groups[0].id === 'g1' && rlOne.seriesToGroup.x === 'g1' && rlOne.activeGroupId === 'g1',
+  rlOne.mode === 'groups' && rlOne.groups.length === 1 && rlOne.groups[0].id === 'g1' && rlOne.seriesToGroup.x === 'g1',
   'relabelGroups: sau lọc còn 1 nhóm → giữ mode groups',
 );
 
@@ -1536,10 +1541,10 @@ const migList = [
   makeSeries({ id: 'mig-b', totalChapters: 1, chapters: [ch(1, 'owned')], groupTag: 2 }),
 ];
 const migOp = opBetween('mig-op', 'đổi hai', migBase, migList, 'deferred');
-const migOld: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1-2' }, { id: 'A' }], seriesToGroup: { 'mig-a': 'g1-2', 'mig-b': 'A', gone: 'A' }, activeGroupId: 'g1-2' };
+const migOld: DraftGroupsState = { mode: 'groups', groups: [{ id: 'g1-2' }, { id: 'A' }], seriesToGroup: { 'mig-a': 'g1-2', 'mig-b': 'A', gone: 'A' } };
 const migSan = sanitizeDraftGroups(migList, [migOp], migOld);
 assert(
-  migSan.mode === 'groups' && migSan.groups.map((x) => x.id).join(',') === 'g1,g2' && migSan.activeGroupId === 'g1',
+  migSan.mode === 'groups' && migSan.groups.map((x) => x.id).join(',') === 'g1,g2',
   'sanitize: định dạng cũ di cư theo nhãn',
 );
 assert(
@@ -1550,10 +1555,10 @@ assert(
 const migOneBase = [makeSeries({ id: 'mig-c', totalChapters: 1, chapters: [ch(1)], groupTag: 1 })];
 const migOneList = [makeSeries({ id: 'mig-c', totalChapters: 1, chapters: [ch(1, 'owned')], groupTag: 1 })];
 const migOneOp = opBetween('mig-one', 'đổi', migOneBase, migOneList, 'deferred');
-const migOneOld: DraftGroupsState = { mode: 'groups', groups: [{ id: 'A' }, { id: 'B' }], seriesToGroup: { 'mig-c': 'A' }, activeGroupId: 'A' };
+const migOneOld: DraftGroupsState = { mode: 'groups', groups: [{ id: 'A' }, { id: 'B' }], seriesToGroup: { 'mig-c': 'A' } };
 const migOneSan = sanitizeDraftGroups(migOneList, [migOneOp], migOneOld);
 assert(
-  migOneSan.mode === 'groups' && migOneSan.groups.map((x) => x.id).join(',') === 'g1' && migOneSan.seriesToGroup['mig-c'] === 'g1' && migOneSan.activeGroupId === 'g1',
+  migOneSan.mode === 'groups' && migOneSan.groups.map((x) => x.id).join(',') === 'g1' && migOneSan.seriesToGroup['mig-c'] === 'g1',
   'sanitize: di cư ra đúng 1 nhóm → giữ mode groups',
 );
 
