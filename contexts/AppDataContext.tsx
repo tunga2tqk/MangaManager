@@ -64,7 +64,6 @@ interface AppDataContextValue {
   startSplitGroups: () => void;
   ungroupDraft: () => void;
   addDraftGroup: () => boolean;
-  setActiveDraftGroup: (id: string) => void;
   moveDraftSeriesToGroup: (seriesId: string, groupId: string) => { movedCount: number };
   mergeDraftGroups: (fromId: string, intoId: string) => void;
   removeDraftGroup: (groupId: string) => void;
@@ -247,7 +246,6 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     startSplitGroups,
     ungroupDraft,
     addDraftGroup,
-    setActiveDraftGroup,
     moveDraftSeriesToGroup,
     mergeDraftGroups,
     removeDraftGroup,
@@ -745,7 +743,6 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     startSplitGroups,
     ungroupDraft,
     addDraftGroup,
-    setActiveDraftGroup,
     moveDraftSeriesToGroup,
     mergeDraftGroups,
     removeDraftGroup,

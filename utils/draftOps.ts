@@ -42,7 +42,6 @@ export interface DraftGroupsState {
   mode: 'none' | 'groups'; // none = không chia nhóm
   groups: DraftGroup[]; // id cố định g1..g5 ≙ nhãn 1..5 (I..V), sắp theo nhãn tăng dần; KHÔNG lưu seriesIds ở đây
   seriesToGroup: Record<string, string>; // NGUỒN CHÂN LÝ DUY NHẤT: seriesId -> groupId
-  activeGroupId: string | null;
 }
 
 export type DraftItem =
@@ -61,7 +60,6 @@ export const EMPTY_DRAFT_GROUPS: DraftGroupsState = {
   mode: 'none',
   groups: [],
   seriesToGroup: {},
-  activeGroupId: null,
 };
 
 /**
@@ -487,7 +485,6 @@ export function addGroup(g: DraftGroupsState, newId: string): DraftGroupsState {
       mode: 'groups',
       groups: sortGroupsByTag([{ id: primaryId }, { id: groupIdForTag(secondTag) }]),
       seriesToGroup,
-      activeGroupId: primaryId,
     };
   }
   // mode 'groups': id không hợp lệ / đã tồn tại / đã đủ 5 nhóm thì giữ nguyên.
@@ -499,7 +496,6 @@ export function addGroup(g: DraftGroupsState, newId: string): DraftGroupsState {
     ...g,
     groups: sortGroupsByTag([...g.groups, { id: newId }]),
     seriesToGroup: { ...g.seriesToGroup },
-    activeGroupId: newId,
   };
 }
 
@@ -511,14 +507,13 @@ export function removeGroupState(g: DraftGroupsState, groupId: string): DraftGro
     if (gid !== groupId) seriesToGroup[sid] = gid;
   }
   if (groups.length === 0) {
-    return { mode: 'none', groups: [], seriesToGroup: {}, activeGroupId: null };
+    return { mode: 'none', groups: [], seriesToGroup: {} };
   }
   const sorted = sortGroupsByTag(groups);
   return {
     ...g,
     groups: sorted,
     seriesToGroup,
-    activeGroupId: g.activeGroupId === groupId ? sorted[0].id : g.activeGroupId,
   };
 }
 
@@ -531,14 +526,13 @@ export function mergeGroupsState(g: DraftGroupsState, fromId: string, toId: stri
   }
   const groups = g.groups.filter((x) => x.id !== fromId);
   if (groups.length === 0) {
-    return { mode: 'none', groups: [], seriesToGroup: {}, activeGroupId: null };
+    return { mode: 'none', groups: [], seriesToGroup: {} };
   }
   const sorted = sortGroupsByTag(groups);
   return {
     ...g,
     groups: sorted,
     seriesToGroup,
-    activeGroupId: g.activeGroupId === fromId ? toId : g.activeGroupId,
   };
 }
 
@@ -559,11 +553,10 @@ export function relabelGroups(g: DraftGroupsState): DraftGroupsState {
     if (validIds.has(gid)) seriesToGroup[sid] = gid;
   }
   if (groups.length === 0) {
-    return { mode: 'none', groups: [], seriesToGroup: {}, activeGroupId: null };
+    return { mode: 'none', groups: [], seriesToGroup: {} };
   }
   const sorted = sortGroupsByTag(groups);
-  const activeGroupId = sorted.some((x) => x.id === g.activeGroupId) ? g.activeGroupId : sorted[0].id;
-  return { ...g, groups: sorted, seriesToGroup, activeGroupId };
+  return { ...g, groups: sorted, seriesToGroup };
 }
 
 // ---------- 3. Cụm cha-con ----------
@@ -694,7 +687,6 @@ function draftClustersWithTags(list: MangaSeries[], ops: PendingOp[]): ClusterWi
 /**
  * Chia nháp theo nhãn (nút "chia nhóm"). Chỉ chạy khi mode 'none'.
  * - Có ≥ 2 nhãn khác nhau: tạo nhóm đúng các nhãn đó, gán seriesToGroup theo cụm,
- *   activeGroupId = nhóm nhãn nhỏ nhất.
  * - Chỉ 1 nhãn n (hoặc nháp rỗng, n = 1): vẫn tạo 2 nhóm (n và nhãn kế n+1, n = 5 thì 4),
  *   nhóm thứ hai rỗng; mọi cụm vào nhóm n.
  */
@@ -713,7 +705,7 @@ export function splitDraftByTags(
       const gid = groupIdForTag(c.tag);
       for (const m of c.members) seriesToGroup[m] = gid;
     }
-    return { mode: 'groups', groups, seriesToGroup, activeGroupId: groupIdForTag(tags[0]) };
+    return { mode: 'groups', groups, seriesToGroup };
   }
   const n: GroupTag = tags[0] ?? DEFAULT_GROUP_TAG;
   const secondTag: GroupTag = n === 5 ? 4 : ((n + 1) as GroupTag);
@@ -721,7 +713,7 @@ export function splitDraftByTags(
   for (const c of clusters) {
     for (const m of c.members) seriesToGroup[m] = groupIdForTag(n);
   }
-  return { mode: 'groups', groups, seriesToGroup, activeGroupId: groupIdForTag(n) };
+  return { mode: 'groups', groups, seriesToGroup };
 }
 
 /**
@@ -843,8 +835,7 @@ export function validateGroups(
  * (không trong list hiện tại, không nằm trong nháp xóa).
  *
  * Định dạng mới (MỌI id nhóm hợp lệ g1..g5, không trùng): giữ như logic cũ — relabel,
- * chọn lại activeGroupId, và nếu cụm cha-con bị tách nhóm (validateGroups báo lỗi) thì
- * về "không chia".
+ * và nếu cụm cha-con bị tách nhóm (validateGroups báo lỗi) thì về "không chia".
  *
  * Định dạng cũ (còn id kiểu 'g1-2', 'A'...): di cư — bỏ bộ không tồn tại, dựng lại nhóm
  * theo nhãn: mỗi cụm (seriesComponent) vào nhóm nhãn của bộ vào nháp đầu tiên trong cụm.
@@ -871,13 +862,8 @@ export function sanitizeDraftGroups(
   if (allValidIds && noDupIds) {
     const relabeled = relabelGroups(filtered);
     if (relabeled.mode !== 'groups') return relabeled;
-    let activeGroupId = relabeled.activeGroupId;
-    if (!relabeled.groups.some((x) => x.id === activeGroupId)) {
-      activeGroupId = relabeled.groups[0]?.id ?? null;
-    }
-    const sanitized = { ...relabeled, activeGroupId };
-    if (validateGroups(list, ops, sanitized).length > 0) return EMPTY_DRAFT_GROUPS;
-    return sanitized;
+    if (validateGroups(list, ops, relabeled).length > 0) return EMPTY_DRAFT_GROUPS;
+    return relabeled;
   }
 
   // Di cư từ định dạng cũ.
@@ -890,7 +876,7 @@ export function sanitizeDraftGroups(
     const gid = groupIdForTag(c.tag);
     for (const m of c.members) migratedSeriesToGroup[m] = gid;
   }
-  return { mode: 'groups', groups, seriesToGroup: migratedSeriesToGroup, activeGroupId: groupIdForTag(tags[0]) };
+  return { mode: 'groups', groups, seriesToGroup: migratedSeriesToGroup };
 }
 
 
@@ -1213,8 +1199,7 @@ function parseGroupsState(raw: unknown): DraftGroupsState {
       if (typeof v === 'string') seriesToGroup[k] = v;
     }
   }
-  const activeGroupId = typeof g.activeGroupId === 'string' ? g.activeGroupId : null;
-  return { mode: g.mode, groups: g.groups as DraftGroup[], seriesToGroup, activeGroupId };
+  return { mode: g.mode, groups: g.groups as DraftGroup[], seriesToGroup };
 }
 
 /**

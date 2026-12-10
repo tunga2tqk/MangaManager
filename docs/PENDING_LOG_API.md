@@ -121,7 +121,6 @@ draftGroups: DraftGroupsState;
 startSplitGroups: () => void;
 ungroupDraft: () => void;
 addDraftGroup: () => boolean;
-setActiveDraftGroup: (id: string) => void;
 moveDraftSeriesToGroup: (seriesId: string, groupId: string) => { movedCount: number };
 mergeDraftGroups: (fromId: string, intoId: string) => void;
 removeDraftGroup: (groupId: string) => void;

@@ -124,8 +124,7 @@ trường "dính" (`historyMode: 'none'`), KHÔNG phải dữ liệu nháp.
 - Nhóm nháp n ≙ nhãn Nhóm n; id cố định `g1..g5` (`groupIdForTag`, utils/draftOps.ts:441),
   nhãn La Mã I–V suy từ id (`groupTagOfId`, :446; `getGroupLabel`, :461). `groups` luôn sắp
   theo nhãn tăng dần, cho phép thiếu nhóm giữa chừng; `MAX_DRAFT_GROUPS = 5` (:33).
-  `seriesToGroup` là nguồn chân lý duy nhất (seriesId → groupId, :44); `activeGroupId` còn
-  trong state nhưng KHÔNG dùng để gán nhóm cho bộ mới vào nháp.
+  `seriesToGroup` là nguồn chân lý duy nhất (seriesId → groupId, :44).
 - Nháp KHÔNG tự chia: bật nháp giữ `mode:'none'` dù có nhiều nhãn. Nút chia
   (`startSplitGroups`, hooks/useMangaData.ts:466 → `splitDraftByTags`, utils/draftOps.ts:701)
   chia theo các nhãn đang có trong nháp; cụm cha-con lấy nhãn của bộ vào nháp ĐẦU TIÊN (bộ
