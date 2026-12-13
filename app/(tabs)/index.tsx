@@ -1100,7 +1100,7 @@ export default function HomeScreen() {
     }
   };
 
-  const handleTogglePreviewChapter = (chapterNumber: number) => {
+  const handleTogglePreviewChapter = useCallback((chapterNumber: number) => {
     setPreviewChapters((prev) =>
       prev.map((ch) =>
         ch.number === chapterNumber
@@ -1108,19 +1108,21 @@ export default function HomeScreen() {
           : ch,
       ),
     );
-  };
+  }, []);
 
   // Mở modal điều chỉnh số lượng tập (thường)
-  const handleOpenQuantityModalForChapter = (chapterNumber: number) => {
-    if (!selectedId || !selectedSeries) return;
-    const chapter = selectedSeries.chapters.find((ch) => ch.number === chapterNumber);
+  const handleOpenQuantityModalForChapter = useCallback((chapterNumber: number) => {
+    if (!selectedId) return;
+    const series = getSeriesList().find((s) => s.id === selectedId);
+    if (!series) return;
+    const chapter = series.chapters.find((ch) => ch.number === chapterNumber);
     const currentCount = chapter?.status === 'owned' ? chapter.count || 1 : 0;
     setQuantityTargetType('regular');
     setQuantityChapterNumber(chapterNumber);
     setQuantitySpecialId(null);
     setQuantityValue(Math.max(0, Math.min(99, currentCount)));
     setShowQuantityModal(true);
-  };
+  }, [selectedId, getSeriesList]);
 
   // Mở modal điều chỉnh số lượng tập đặc biệt
   const handleOpenQuantityModalForSpecial = (specialChapterId: string) => {
@@ -2078,7 +2080,7 @@ export default function HomeScreen() {
                       <ChapterCell
                         key={ch.number}
                         chapter={ch}
-                        onPress={() => handleTogglePreviewChapter(ch.number)}
+                        onPress={handleTogglePreviewChapter}
                       />
                     ))}
                   </View>

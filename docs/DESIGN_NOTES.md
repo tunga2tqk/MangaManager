@@ -163,6 +163,7 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   full width" (app/(tabs)/index.tsx, styles/homeStyles.ts).
 - (i) 2026-12-08: nút "Đồng bộ Sheet" khi URL trống giờ báo "Vui lòng nhập URL Google Apps Script." (Alert "Thiếu URL") như Sao lưu/Khôi phục — ĐÃ CÀI (app/(tabs)/settings.tsx, utils/sheetsEndpoint.ts, scripts/test-sheets-endpoint.ts).
 - (j) 2026-12-09: bỏ khái niệm `activeGroupId` và hàm `setActiveDraftGroup` khỏi state nháp — `DraftGroupsState` giờ = `{ mode, groups, seriesToGroup }`; lọc nhóm trong DraftPanel dùng state cục bộ `selectedGroupId`; file nháp cũ còn trường thừa thì được bỏ qua, lần ghi sau tự hết.
+- (k) 2026-12-12: `ChapterCell` được `React.memo`; `onPress`/`onLongPress` nhận số tập (không dùng closure theo ô); handler truyền vào lưới chi tiết phải ổn định tham chiếu và đọc dữ liệu qua `getSeriesList()`, không phụ thuộc `selectedSeries`; thêm call site mới phải tuân theo.
 
 ## 8. Việc kế tiếp (chỉ danh sách)
 
