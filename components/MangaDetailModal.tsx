@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useMemo } from 'react';
+import React, { memo, useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { SCREEN_WIDTH } from '@/constants/layout';
@@ -47,7 +47,7 @@ interface MangaDetailModalProps {
   highlightedSpecialIds?: ReadonlySet<string> | string[];
 }
 
-export function ChapterCell({
+export const ChapterCell = memo(function ChapterCell({
   chapter,
   onPress,
   onLongPress,
@@ -57,8 +57,8 @@ export function ChapterCell({
   highlighted = false,
 }: {
   chapter: Chapter;
-  onPress?: () => void;
-  onLongPress?: () => void;
+  onPress?: (number: number) => void;
+  onLongPress?: (number: number) => void;
   size?: number;
   fontSize?: number;
   cellWidth?: number;
@@ -103,8 +103,8 @@ export function ChapterCell({
         isOwned ? styles.chapterCellOwned : styles.chapterCellMissing,
         highlighted && styles.chapterCellPending,
       ]}
-      onPress={onPress}
-      onLongPress={onLongPress}
+      onPress={onPress ? () => onPress(chapter.number) : undefined}
+      onLongPress={onLongPress ? () => onLongPress(chapter.number) : undefined}
       disabled={!onPress && !onLongPress}>
       <Text
         numberOfLines={1}
@@ -133,7 +133,7 @@ export function ChapterCell({
       )}
     </Pressable>
   );
-}
+});
 
 export default function MangaDetailModal({
   series,
@@ -287,8 +287,8 @@ export default function MangaDetailModal({
                   chapter={item}
                   cellWidth={chapterGrid.cellWidth}
                   fontSize={chapterGrid.fontSize}
-                  onPress={() => onChapterPress(item.number)}
-                  onLongPress={() => onChapterPress(item.number)}
+                  onPress={onChapterPress}
+                  onLongPress={onChapterPress}
                   highlighted={highlightedChapterNumberSet.has(item.number)}
                 />
               ))}

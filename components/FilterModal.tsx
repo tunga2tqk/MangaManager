@@ -264,7 +264,7 @@ function FilterModal({
             chapter={c}
             cellWidth={row.metrics.cellWidth}
             fontSize={row.metrics.fontSize}
-            onPress={() => onSelectSeries(row.series.id)}
+            onPress={(_n) => onSelectSeries(row.series.id)}
           />
         ))}
       </View>
