@@ -333,6 +333,19 @@ export default function HomeScreen() {
     record('Xóa ảnh bộ truyện', nextList, { history: 'none' });
   };
 
+  // Xóa ảnh đại diện trong form sửa: hộp xác nhận ngắn trước khi gọi removeSeriesImage('cover')
+  // (ghi ngay qua kênh history:'none', không nháp/viền vàng/lịch sử).
+  const confirmRemoveCover = () => {
+    Alert.alert(
+      'Xóa ảnh đại diện',
+      'Bạn có chắc muốn xóa ảnh đại diện của bộ truyện này?',
+      [
+        { text: 'Hủy', style: 'cancel' },
+        { text: 'Xóa ảnh', style: 'destructive', onPress: () => removeSeriesImage('cover') },
+      ],
+    );
+  };
+
   const handleDeleteSeries = (id: string) => {
     const summary = getDeleteSummary(id, seriesList);
     if (!summary.found) return;
@@ -1893,6 +1906,32 @@ export default function HomeScreen() {
                 })}
               </View>
 
+              {editingSeriesId && (
+                <View style={styles.coverRow}>
+                  <View style={styles.coverPreviewWrap}>
+                    {selectedSeries?.coverImageUri ? (
+                      <Image source={{ uri: selectedSeries.coverImageUri }} style={styles.coverPreviewImage} />
+                    ) : (
+                      <Ionicons name="image-outline" size={26} color="#94a3b8" />
+                    )}
+                  </View>
+                  <View style={styles.coverActions}>
+                    <Text style={styles.coverLabel}>Ảnh đại diện</Text>
+                    <View style={styles.imageActionsRow}>
+                      <Pressable style={styles.imageActionButton} onPress={() => pickSeriesImage('cover')}>
+                        <Ionicons name="image-outline" size={18} color="#fff" />
+                        <Text style={styles.imageActionText}>{selectedSeries?.coverImageUri ? 'Đổi ảnh' : 'Chọn ảnh'}</Text>
+                      </Pressable>
+                      {selectedSeries?.coverImageUri ? (
+                        <Pressable style={styles.imageRemoveButton} onPress={confirmRemoveCover}>
+                          <Ionicons name="trash-outline" size={18} color="#fff" />
+                          <Text style={styles.imageRemoveText}>Xóa ảnh</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  </View>
+                </View>
+              )}
               {editingSeriesId && (
                 <View style={styles.groupRow}>
                   <View style={styles.groupSection}>
