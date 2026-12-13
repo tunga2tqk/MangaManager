@@ -536,6 +536,37 @@ export const styles = StyleSheet.create({
     color: '#fff',
     fontWeight: '700',
   },
+  coverRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 16,
+  },
+  coverPreviewWrap: {
+    width: 64,
+    height: 64,
+    borderRadius: 10,
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  coverPreviewImage: {
+    width: '100%',
+    height: '100%',
+  },
+  coverActions: {
+    flex: 1,
+    minWidth: 0,
+  },
+  coverLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#475569',
+    marginBottom: 6,
+  },
   galleryTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',

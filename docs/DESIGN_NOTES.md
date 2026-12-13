@@ -164,6 +164,7 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
 - (i) 2026-12-08: nút "Đồng bộ Sheet" khi URL trống giờ báo "Vui lòng nhập URL Google Apps Script." (Alert "Thiếu URL") như Sao lưu/Khôi phục — ĐÃ CÀI (app/(tabs)/settings.tsx, utils/sheetsEndpoint.ts, scripts/test-sheets-endpoint.ts).
 - (j) 2026-12-09: bỏ khái niệm `activeGroupId` và hàm `setActiveDraftGroup` khỏi state nháp — `DraftGroupsState` giờ = `{ mode, groups, seriesToGroup }`; lọc nhóm trong DraftPanel dùng state cục bộ `selectedGroupId`; file nháp cũ còn trường thừa thì được bỏ qua, lần ghi sau tự hết.
 - (k) 2026-12-12: `ChapterCell` được `React.memo`; `onPress`/`onLongPress` nhận số tập (không dùng closure theo ô); handler truyền vào lưới chi tiết phải ổn định tham chiếu và đọc dữ liệu qua `getSeriesList()`, không phụ thuộc `selectedSeries`; thêm call site mới phải tuân theo.
+- (l) 2026-12-13: khôi phục đường sửa ảnh đại diện trong FORM SỬA BỘ TRUYỆN (kể cả bộ lớn `isGroup`), KHÔNG đưa lại vào header chi tiết (giữ quyết định (e)). Khối "Ảnh đại diện" trong form sửa gọi lại `pickSeriesImage('cover')` (app/(tabs)/index.tsx:286) và `removeSeriesImage('cover')` (:325), ghi NGAY qua `record(..., { history: 'none' })` (:269, :333) nên không thành nháp/viền vàng/lịch sử kể cả đang Nháp; xóa ảnh có hộp xác nhận `confirmRemoveCover`. Mọi revert giữ ảnh (`withImages`/`preserveImages`, utils/draftOps.ts:82-100). Form tạo bộ mới KHÔNG có đường chọn ảnh (giữ nguyên, không phát minh).
 
 ## 8. Việc kế tiếp (chỉ danh sách)
 
