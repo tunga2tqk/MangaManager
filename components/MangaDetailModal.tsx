@@ -11,7 +11,7 @@ import {
   getLongestLabelLen,
   getSpecialChapterScale,
 } from '@/utils/sizeOps';
-import { countSeriesChapterStatus } from '@/utils/seriesTotal';
+import { countByChapterFilter, filterByChapterFilter, type ChapterFilter } from '@/utils/chapterFilterOps';
 
 const GRID_PADDING = 16;
 const GRID_GAP = 10;
@@ -21,7 +21,7 @@ export const STATUS_COLORS = {
   missing: '#64748b',
 };
 
-export type ChapterFilter = 'all' | 'owned' | 'missing' | 'trial';
+export type { ChapterFilter };
 
 const FILTER_LEGEND_BUTTONS: { key: ChapterFilter; label: string; color: string }[] = [
   { key: 'missing', label: 'Chưa có', color: STATUS_COLORS.missing },
@@ -153,7 +153,6 @@ export default function MangaDetailModal({
   highlightedSpecialIds = [],
 }: MangaDetailModalProps) {
   const isGroup = series.isGroup === true;
-  const counts = countSeriesChapterStatus(series);
   const highlightedChapterNumberSet: ReadonlySet<number> = Array.isArray(highlightedChapterNumbers)
     ? new Set(highlightedChapterNumbers)
     : highlightedChapterNumbers;
@@ -171,7 +170,7 @@ export default function MangaDetailModal({
     : filteredChapters;
   const visibleSpecialChapters = isTrial
     ? specialChapters.filter((chapter) => highlightedSpecialIdSet.has(chapter.id))
-    : specialChapters;
+    : filterByChapterFilter(specialChapters, effectiveFilter);
 
   // Độ dài nhãn dài nhất của số tập của bộ (tính MỘT lần cho cả bộ).
   const chapterLabelLen = useMemo(
@@ -234,7 +233,7 @@ export default function MangaDetailModal({
         <View style={styles.legendRow}>
           {FILTER_LEGEND_BUTTONS.map(({ key, label, color }) => {
             const selected = effectiveFilter === key;
-            const count = key === 'owned' ? counts.owned : key === 'missing' ? counts.missing : counts.all;
+            const count = countByChapterFilter(series, key);
             return (
               <Pressable
                 key={key}
@@ -302,7 +301,7 @@ export default function MangaDetailModal({
           </Text>
         )}
 
-        {specialChapters.length > 0 && (
+        {specialChapters.length > 0 && (visibleSpecialChapters.length > 0 || isTrial) && (
           <View style={[styles.specialSection, series.chapters.length > 0 && { marginTop: 16 }]}>
             <View style={styles.specialList}>
               {visibleSpecialChapters.length === 0 ? (

@@ -166,6 +166,7 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
 - (k) 2026-12-12: `ChapterCell` được `React.memo`; `onPress`/`onLongPress` nhận số tập (không dùng closure theo ô); handler truyền vào lưới chi tiết phải ổn định tham chiếu và đọc dữ liệu qua `getSeriesList()`, không phụ thuộc `selectedSeries`; thêm call site mới phải tuân theo.
 - (l) 2026-12-13: khôi phục đường sửa ảnh đại diện trong FORM SỬA BỘ TRUYỆN (kể cả bộ lớn `isGroup`), KHÔNG đưa lại vào header chi tiết (giữ quyết định (e)). Khối "Ảnh đại diện" trong form sửa gọi lại `pickSeriesImage('cover')` (app/(tabs)/index.tsx:286) và `removeSeriesImage('cover')` (:325), ghi NGAY qua `record(..., { history: 'none' })` (:269, :333) nên không thành nháp/viền vàng/lịch sử kể cả đang Nháp; xóa ảnh có hộp xác nhận `confirmRemoveCover`. Mọi revert giữ ảnh (`withImages`/`preserveImages`, utils/draftOps.ts:82-100). Form tạo bộ mới KHÔNG có đường chọn ảnh (giữ nguyên, không phát minh).
 - (m) 2026-12-13: đổi tên hiển thị app thành Librarian Cat (app.json name + chuỗi UI); slug/scheme/package/key lưu dữ liệu giữ nguyên để không mất dữ liệu và không đứt liên kết EAS; APK build bằng eas build -p android --profile preview.
+- (n) 2026-12-15: lọc Chưa có/Đã có áp dụng cả tập đặc biệt cùng tiêu chí với lưới thường (chỉ so sánh status, không xét count/tags); số đếm ba nút khớp danh sách hiển thị; hàm thuần `filterByChapterFilter`/`countByChapterFilter` ở utils/chapterFilterOps.ts, test scripts/test-chapterfilter.ts.
 
 
 ## 8. Việc kế tiếp (chỉ danh sách)

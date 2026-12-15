@@ -16,6 +16,7 @@ import type { AttributeGroup, Chapter, ChapterStatus, GroupTag, MangaSeries } fr
 import { tagsMatch } from '@/utils/tags';
 import { removeSpecialChapter, toggleChapterStatus, toggleSpecialChapterStatus } from '@/utils/chapterOps';
 import { buildChaptersForTotal, countOwnedChaptersDropped, parseTotalInput } from '@/utils/seriesTotal';
+import { filterByChapterFilter } from '@/utils/chapterFilterOps';
 import { capMatches, findChapterMatches, normalizeQueryText, parseSearchQuery, REGULAR_SEARCH_CAP } from '@/utils/searchOps';
 import { getSeriesCardMetrics } from '@/utils/sizeOps';
 import { DEFAULT_GROUP_TAG, GROUP_TAGS, getGroupTag, sameSeriesListIgnoringGroupTag } from '@/utils/groupTagOps';
@@ -708,13 +709,7 @@ export default function HomeScreen() {
 
   const filteredChapters = useMemo(() => {
     if (!selectedSeries) return [];
-    if (chapterFilter === 'owned') {
-      return selectedSeries.chapters.filter((c) => c.status === 'owned');
-    }
-    if (chapterFilter === 'missing') {
-      return selectedSeries.chapters.filter((c) => c.status === 'missing');
-    }
-    return selectedSeries.chapters;
+    return filterByChapterFilter(selectedSeries.chapters, chapterFilter);
   }, [selectedSeries, chapterFilter]);
 
   useEffect(() => {
