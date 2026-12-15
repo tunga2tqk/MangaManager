@@ -384,7 +384,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       }
       await Sharing.shareAsync(filePath, {
         mimeType: format === 'json' ? 'application/json' : 'text/csv',
-        dialogTitle: 'Chia sẻ dữ liệu MangaManager',
+        dialogTitle: 'Chia sẻ dữ liệu Librarian Cat',
       });
     } catch (error) {
       Alert.alert(
