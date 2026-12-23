@@ -15,9 +15,9 @@ export function parseTotalInput(text: string): number {
 }
 
 /**
- * Dựng danh sách tập thường number 1..total, chuyển NGUYÊN hành vi inline cũ:
- * - Tập cũ cùng number giữ `status` và `tags` như code cũ (KHÔNG giữ `count` — giống code cũ).
- * - Tập mới có giá trị mặc định đúng code cũ: `status: 'missing'`, `tags: []`.
+ * Dựng danh sách tập thường number 1..total:
+ * - Tập cũ cùng number (number <= total) giữ NGUYÊN mọi trường (status, tags, count, ...).
+ * - Tập mới có giá trị mặc định: `status: 'missing'`, `tags: []`.
  * - total <= 0 (hoặc không hữu hạn) => [].
  * Không đột biến mảng/đối tượng đầu vào.
  */
@@ -27,10 +27,11 @@ export function buildChaptersForTotal(existing: Chapter[] | undefined, total: nu
   return Array.from({ length: total }, (_, i) => {
     const number = i + 1;
     const existingChapter = list.find((c) => c.number === number);
+    if (existingChapter) return { ...existingChapter };
     return {
       number,
-      status: existingChapter?.status ?? 'missing',
-      tags: existingChapter?.tags ?? [],
+      status: 'missing',
+      tags: [],
     };
   });
 }

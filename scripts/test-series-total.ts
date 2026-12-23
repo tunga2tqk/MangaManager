@@ -32,15 +32,16 @@ function mkSeries(totalChapters: number, chapters: Chapter[], specialChapters?: 
   return { id: 's', name: 'S', totalChapters, chapters, specialChapters };
 }
 
-// Logic inline cũ (bản không có preview) — đối chiếu 1:1 với buildChaptersForTotal.
+// Đối chiếu hành vi hiện tại của buildChaptersForTotal (giữ nguyên mọi trường tập cũ).
 function inlineOld(existing: Chapter[] | undefined, total: number): Chapter[] {
   return Array.from({ length: total }, (_, i) => {
     const number = i + 1;
     const existingChapter = (existing ?? []).find((c) => c.number === number);
+    if (existingChapter) return { ...existingChapter };
     return {
       number,
-      status: existingChapter?.status ?? 'missing',
-      tags: existingChapter?.tags ?? [],
+      status: 'missing',
+      tags: [],
     };
   });
 }
@@ -95,6 +96,38 @@ assert(keep[1].status === 'missing' && JSON.stringify(keep[1].tags) === '["b"]',
 assert(
   keep[2].status === 'missing' && keep[3].status === 'missing' && JSON.stringify(keep[2].tags) === '[]',
   'buildChaptersForTotal: tập mới 3,4 mặc định missing + tags []',
+);
+
+// Giữ count + tags khi number <= total (sửa lỗi mất dữ liệu).
+const withCount = buildChaptersForTotal(
+  [{ number: 1, status: 'owned', tags: ['a'], count: 3 }, { number: 2, status: 'missing', tags: ['b'] }],
+  2,
+);
+assert(
+  withCount[0].count === 3 && JSON.stringify(withCount[0].tags) === '["a"]',
+  'buildChaptersForTotal: giữ count=3 + tags của tập cũ',
+);
+assert(
+  withCount[1].count === undefined && JSON.stringify(withCount[1].tags) === '["b"]',
+  'buildChaptersForTotal: tập cũ thiếu count giữ nguyên (undefined) + tags',
+);
+
+// Tăng total: giữ nguyên tập cũ (kể cả count), tập mới mặc định missing + tags [].
+const grown = buildChaptersForTotal([{ number: 1, status: 'owned', tags: ['a'], count: 3 }], 3);
+assert(
+  grown.length === 3 && grown[0].count === 3 && grown[0].status === 'owned' &&
+    grown[1].status === 'missing' && grown[1].count === undefined && JSON.stringify(grown[1].tags) === '[]',
+  'buildChaptersForTotal: tăng total giữ count tập cũ, tập mới missing + tags []',
+);
+
+// Giảm total: chỉ giữ number <= total (giữ count), tập number > total bị cắt.
+const shrunk = buildChaptersForTotal(
+  [{ number: 1, status: 'owned', tags: ['a'], count: 3 }, { number: 2, status: 'owned', count: 2 }, { number: 3, status: 'owned' }],
+  1,
+);
+assert(
+  shrunk.length === 1 && shrunk[0].number === 1 && shrunk[0].count === 3 && JSON.stringify(shrunk[0].tags) === '["a"]',
+  'buildChaptersForTotal: giảm total chỉ giữ number <= total, giữ count + tags',
 );
 
 // KHÔNG sửa mảng/đối tượng đầu vào.
