@@ -142,6 +142,37 @@ assert(countChangedCells(base2, undefined, 4, createEmptyOverrides()).regular ==
 const cntSp = countChangedCells([], spOnly.specialChapters, 0, spOv);
 assert(cntSp.special === 1 && cntSp.regular === 0, 'đếm special: 1 changed');
 
+// ---------- áp overrides (thường + đặc biệt, kèm đổi tên) rồi diffSeriesLists ----------
+const editBase: MangaSeries = {
+  id: 'edit-1',
+  name: 'Tên cũ',
+  totalChapters: 2,
+  tags: ['a'],
+  groupTag: 2,
+  chapters: [ch(1, 'owned', ['a'], 2), ch(2, 'missing')],
+  specialChapters: [sp('sp1', 'owned', 1), sp('sp2', 'missing')],
+};
+let editOv = createEmptyOverrides();
+editOv = setRegularOverride(editOv, 1, 0, 2); // tập 1: 2 bản -> 0
+editOv = setSpecialOverride(editOv, 'sp2', 1, 0); // special sp2: missing -> owned 1
+const editApplied = applyOverrides(editBase, 2, editOv);
+const editAfter: MangaSeries = {
+  ...editBase,
+  name: 'Tên mới',
+  chapters: editApplied.chapters,
+  ...(editApplied.specialChapters !== undefined ? { specialChapters: editApplied.specialChapters } : {}),
+};
+const editDiff = diffSeriesLists([editBase], [editAfter]);
+assert(editDiff.length === 1, 'đổi tên + tập thường + tập đặc biệt => MỘT mục thay đổi');
+assert(editDiff[0].before?.name === 'Tên cũ' && editDiff[0].after?.name === 'Tên mới', 'diff: đổi tên nằm trong cùng một change');
+assert(editDiff[0].after?.chapters[0].status === 'missing', 'diff: override tập thường 2->0 áp thành missing');
+assert(
+  editDiff[0].after?.specialChapters?.find((s) => s.id === 'sp2')?.status === 'owned',
+  'diff: override tập đặc biệt missing->owned áp thành owned',
+);
+assert(editDiff[0].after?.specialChapters?.find((s) => s.id === 'sp1')?.status === 'owned', 'diff: tập đặc biệt không override giữ nguyên');
+assert(editDiff[0].after?.groupTag === 2, 'diff: nhãn Nhóm không bị ghi đè khi áp overrides');
+
 // ---------- getDisplayTotal: giới hạn ô hiển thị ----------
 assert(getDisplayTotal([], 0) === 0, 'getDisplayTotal: total 0 => 0');
 assert(getDisplayTotal([], 5) === 5, 'getDisplayTotal: total 5 (< 200) => 5');
