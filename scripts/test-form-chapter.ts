@@ -5,6 +5,7 @@ import {
   buildSpecialCells,
   countChangedCells,
   createEmptyOverrides,
+  getDisplayTotal,
   setRegularOverride,
   setSpecialOverride,
   toggleRegularOverride,
@@ -140,6 +141,13 @@ assert(cnt.regular === 1 && cnt.special === 0, 'đếm: chỉ tập 2 changed (t
 assert(countChangedCells(base2, undefined, 4, createEmptyOverrides()).regular === 0, 'ô mới chưa chạm không tính changed');
 const cntSp = countChangedCells([], spOnly.specialChapters, 0, spOv);
 assert(cntSp.special === 1 && cntSp.regular === 0, 'đếm special: 1 changed');
+
+// ---------- getDisplayTotal: giới hạn ô hiển thị ----------
+assert(getDisplayTotal([], 0) === 0, 'getDisplayTotal: total 0 => 0');
+assert(getDisplayTotal([], 5) === 5, 'getDisplayTotal: total 5 (< 200) => 5');
+assert(getDisplayTotal([], 999999) === 200, 'getDisplayTotal: total lớn, baseline rỗng => 200');
+assert(getDisplayTotal([ch(250, 'owned')], 300) === 250, 'getDisplayTotal: baseline 250 => cap 250');
+assert(getDisplayTotal([ch(150, 'owned')], 100) === 100, 'getDisplayTotal: total 100 < cap => 100 (giữ cut)');
 
 // ---------- đầu vào không bị mutate ----------
 const frozenSeries = mkSeries(2, [ch(1, 'owned', ['a'], 1), ch(2, 'missing')]);

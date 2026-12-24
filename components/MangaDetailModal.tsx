@@ -55,6 +55,7 @@ export const ChapterCell = memo(function ChapterCell({
   fontSize,
   cellWidth,
   highlighted = false,
+  dimmed = false,
 }: {
   chapter: Chapter;
   onPress?: (number: number) => void;
@@ -63,6 +64,7 @@ export const ChapterCell = memo(function ChapterCell({
   fontSize?: number;
   cellWidth?: number;
   highlighted?: boolean;
+  dimmed?: boolean;
 }) {
   const isOwned = chapter.status === 'owned';
   const count = chapter.count || 1;
@@ -102,6 +104,7 @@ export const ChapterCell = memo(function ChapterCell({
         size ? { width: size, height: size } : null,
         isOwned ? styles.chapterCellOwned : styles.chapterCellMissing,
         highlighted && styles.chapterCellPending,
+        dimmed && styles.chapterCellCut,
       ]}
       onPress={onPress ? () => onPress(chapter.number) : undefined}
       onLongPress={onLongPress ? () => onLongPress(chapter.number) : undefined}
@@ -558,6 +561,9 @@ const styles = StyleSheet.create({
   },
   chapterCellPending: {
     borderColor: PENDING_GOLD,
+  },
+  chapterCellCut: {
+    opacity: 0.4,
   },
   chapterNumber: {
     fontSize: 14,

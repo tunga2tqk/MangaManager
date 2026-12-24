@@ -87,6 +87,22 @@ export function toggleSpecialOverride(
   return setSpecialOverride(overrides, id, next, baselineCount);
 }
 
+/** Số ô tối thiểu luôn được dựng khi hiển thị lưới form (tránh total nhỏ che mất ô đã có). */
+export const FORM_DISPLAY_MIN_CELLS = 200;
+
+/**
+ * Số ô tối đa nên dựng khi hiển thị lưới form: giới hạn = max(200, số tập lớn nhất trong baseline).
+ * Chỉ dùng cho giao diện; KHÔNG đổi hành vi buildRegularCells/applyOverrides.
+ */
+export function getDisplayTotal(baseline: Chapter[], total: number): number {
+  const safeTotal = Number.isFinite(total) && total > 0 ? total : 0;
+  let maxBaseline = 0;
+  for (const c of baseline) {
+    if (Number.isFinite(c.number) && c.number > maxBaseline) maxBaseline = c.number;
+  }
+  return Math.min(safeTotal, Math.max(FORM_DISPLAY_MIN_CELLS, maxBaseline));
+}
+
 /** Một ô của lưới tập thường. */
 export interface RegularCell {
   number: number;

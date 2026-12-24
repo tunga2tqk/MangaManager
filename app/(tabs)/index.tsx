@@ -4,6 +4,7 @@ import FilterModal from '@/components/FilterModal';
 import SeriesPickerModal from '@/components/SeriesPickerModal';
 import ImageCropper from '@/components/ImageCropper';
 import DraftPanel from '@/components/DraftPanel';
+import FormChapterGrid from '@/components/FormChapterGrid';
 import {
   GRID_GAP,
   GRID_PADDING,
@@ -21,6 +22,16 @@ import { capMatches, findChapterMatches, normalizeQueryText, parseSearchQuery, R
 import { getSeriesCardMetrics } from '@/utils/sizeOps';
 import { DEFAULT_GROUP_TAG, GROUP_TAGS, getGroupTag, sameSeriesListIgnoringGroupTag } from '@/utils/groupTagOps';
 import { hasGroupFilter, maskToTags, matchesGroupMask, toggleGroupBit } from '@/utils/groupFilterOps';
+import {
+  chapterCount,
+  createEmptyOverrides,
+  setRegularOverride,
+  setSpecialOverride,
+  specialChapterCount,
+  toggleRegularOverride,
+  toggleSpecialOverride,
+  type FormOverrides,
+} from '@/utils/formChapterOps';
 import {
   applyGroupDraft,
   computeCreateParentId,
@@ -121,6 +132,7 @@ export default function HomeScreen() {
   const [formSelectedTagChips, setFormSelectedTagChips] = useState<string[]>([]);
   const [formNewTags, setFormNewTags] = useState('');
   const [previewChapters, setPreviewChapters] = useState<Chapter[]>([]);
+  const [formOverrides, setFormOverrides] = useState<FormOverrides>(createEmptyOverrides());
 
   const [chapterFilter, setChapterFilter] = useState<ChapterFilter>('all');
 
@@ -211,6 +223,14 @@ export default function HomeScreen() {
       addedChildIds: formAddedChildIds,
     });
   }, [editingSeriesId, seriesList, formGroupId, formRemovedChildIds, formAddedChildIds]);
+
+  // Bộ đang sửa (baseline lưới form) — không lưu bản sao danh sách tập, chỉ tham chiếu seriesList.
+  const editingBaseline = useMemo(
+    () => (editingSeriesId ? seriesList.find((s) => s.id === editingSeriesId) ?? null : null),
+    [editingSeriesId, seriesList],
+  );
+  const editingBaselineRef = useRef<MangaSeries | null>(null);
+  editingBaselineRef.current = editingBaseline;
 
   // "Đang lọc" = đang lọc theo tag hoặc theo nhóm. Tìm kiếm đi nhánh renderSearchResults riêng nên không tính ở đây.
   const isFiltering = selectedFilterTags.length > 0 || tagFilter !== 'all' || hasGroupFilter(selectedGroupMask);
@@ -738,6 +758,7 @@ export default function HomeScreen() {
     setFormTotal(String(series.totalChapters));
     setFormSelectedTagChips(series.tags || []);
     setFormNewTags('');
+    setFormOverrides(createEmptyOverrides());
 
     const isGroup = series.isGroup === true;
     setFormIsGroup(isGroup);
@@ -768,6 +789,7 @@ export default function HomeScreen() {
     setFormSelectedTagChips([]);
     setFormNewTags('');
     setPreviewChapters([]);
+    setFormOverrides(createEmptyOverrides());
     setEditingSeriesId(null);
     setFormGroupValues({});
     setOpenGroupDropdownId(null);
@@ -1116,6 +1138,35 @@ export default function HomeScreen() {
           : ch,
       ),
     );
+  }, []);
+
+  // Lưới tập của form SỬA bộ: chỉ ghi vào overrides, KHÔNG gọi record (thuộc 17c).
+  const handleToggleRegularOverride = useCallback((number: number) => {
+    const base = editingBaselineRef.current;
+    const ch = base?.chapters.find((c) => c.number === number);
+    const baselineCount = ch ? chapterCount(ch) : 0;
+    setFormOverrides((prev) => toggleRegularOverride(prev, number, baselineCount));
+  }, []);
+
+  const handleToggleSpecialOverride = useCallback((id: string) => {
+    const base = editingBaselineRef.current;
+    const sp = base?.specialChapters?.find((c) => c.id === id);
+    const baselineCount = sp ? specialChapterCount(sp) : 0;
+    setFormOverrides((prev) => toggleSpecialOverride(prev, id, baselineCount));
+  }, []);
+
+  const handleSetRegularOverride = useCallback((number: number, count: number) => {
+    const base = editingBaselineRef.current;
+    const ch = base?.chapters.find((c) => c.number === number);
+    const baselineCount = ch ? chapterCount(ch) : 0;
+    setFormOverrides((prev) => setRegularOverride(prev, number, count, baselineCount));
+  }, []);
+
+  const handleSetSpecialOverride = useCallback((id: string, count: number) => {
+    const base = editingBaselineRef.current;
+    const sp = base?.specialChapters?.find((c) => c.id === id);
+    const baselineCount = sp ? specialChapterCount(sp) : 0;
+    setFormOverrides((prev) => setSpecialOverride(prev, id, count, baselineCount));
   }, []);
 
   // Mở modal điều chỉnh số lượng tập (thường)
@@ -2003,6 +2054,19 @@ export default function HomeScreen() {
                     keyboardType="number-pad"
                   />
 
+                  {editingSeriesId && editingBaseline && (
+                    <FormChapterGrid
+                      baseline={editingBaseline}
+                      total={parseTotalInput(formTotal)}
+                      overrides={formOverrides}
+                      chapterSize={chapterSize}
+                      onToggleRegular={handleToggleRegularOverride}
+                      onToggleSpecial={handleToggleSpecialOverride}
+                      onSetRegular={handleSetRegularOverride}
+                      onSetSpecial={handleSetSpecialOverride}
+                    />
+                  )}
+
               {attributeGroups.length > 0 && (
                 <View style={styles.attributeGroupsSection}>
                   <Text style={[styles.label, { marginTop: 12 }]}>Nhóm đặc điểm</Text>
@@ -2104,7 +2168,7 @@ export default function HomeScreen() {
                 onChangeText={setFormNewTags}
               />
 
-              {previewChapters.length > 0 && (
+              {!editingSeriesId && previewChapters.length > 0 && (
                 <View style={styles.previewSection}>
                   <Text style={styles.previewTitle}>
                     Xem trước {previewChapters.length} tập · Nhấn để đổi trạng thái
