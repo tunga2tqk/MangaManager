@@ -167,6 +167,20 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
 - (l) 2026-12-13: khôi phục đường sửa ảnh đại diện trong FORM SỬA BỘ TRUYỆN (kể cả bộ lớn `isGroup`), KHÔNG đưa lại vào header chi tiết (giữ quyết định (e)). Khối "Ảnh đại diện" trong form sửa gọi lại `pickSeriesImage('cover')` (app/(tabs)/index.tsx:286) và `removeSeriesImage('cover')` (:325), ghi NGAY qua `record(..., { history: 'none' })` (:269, :333) nên không thành nháp/viền vàng/lịch sử kể cả đang Nháp; xóa ảnh có hộp xác nhận `confirmRemoveCover`. Mọi revert giữ ảnh (`withImages`/`preserveImages`, utils/draftOps.ts:82-100). Form tạo bộ mới KHÔNG có đường chọn ảnh (giữ nguyên, không phát minh).
 - (m) 2026-12-13: đổi tên hiển thị app thành Librarian Cat (app.json name + chuỗi UI); slug/scheme/package/key lưu dữ liệu giữ nguyên để không mất dữ liệu và không đứt liên kết EAS; APK build bằng eas build -p android --profile preview.
 - (n) 2026-12-15: lọc Chưa có/Đã có áp dụng cả tập đặc biệt cùng tiêu chí với lưới thường (chỉ so sánh status, không xét count/tags); số đếm ba nút khớp danh sách hiển thị; hàm thuần `filterByChapterFilter`/`countByChapterFilter` ở utils/chapterFilterOps.ts, test scripts/test-chapterfilter.ts.
+- (o) 2026-12-24 (Việc 17): lưới tập trong FORM SỬA bộ thường do `components/FormChapterGrid.tsx` vẽ
+  (render trong app/(tabs)/index.tsx:2083-2094). Thay đổi lưới được giữ dạng overrides `FormOverrides`
+  (regular theo `Chapter.number`, special theo `SpecialChapter.id` — utils/formChapterOps.ts:11-14) và chỉ áp
+  vào dữ liệu thật khi bấm Lưu: `applyOverrides` gọi trong `doSave` (index.tsx:1019, hàm thuần
+  formChapterOps.ts:191-220). Chạm ô 0↔1 qua `toggleRegularOverride`/`toggleSpecialOverride`
+  (formChapterOps.ts:69-88; handler form index.tsx:1170-1196); nhấn giữ mở modal đặt số bản 0–99
+  (FormChapterGrid.tsx:91-118, ghi qua `setRegularOverride`/`setSpecialOverride` formChapterOps.ts:34-63).
+  Ô cut (number > total còn trong baseline) hiển thị mờ và không chạm được (`dimmed={cell.cut}` + bỏ onPress/onLongPress,
+  FormChapterGrid.tsx:137-141; dựng cut ở `buildRegularCells` formChapterOps.ts:141-146). Lưu khi Nháp TẮT và có ô
+  thay đổi thì xác nhận `Có N thay đổi tập` (index.tsx:1131-1142, đếm bằng `countChangedCells`
+  formChapterOps.ts:223-232, không tính ô cut/ô mới chưa chạm); Nháp BẬT thì bỏ xác nhận và đi thẳng vào Nháp
+  (record ép deferred khi draftMode, hooks/useMangaData.ts:284-287). Cả lưới chỉ ghi MỘT lần record trong
+  `doSave` (index.tsx:1099 hoặc :1111), không ghi từng ô. `buildChaptersForTotal` giữ NGUYÊN mọi trường tập cũ
+  (kể cả `count`) khi dựng lại theo total — sửa lỗi mất số bản (utils/seriesTotal.ts:24-37, đặc biệt :30).
 
 
 ## 8. Việc kế tiếp (chỉ danh sách)

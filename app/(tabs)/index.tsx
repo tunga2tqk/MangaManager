@@ -4,6 +4,7 @@ import FilterModal from '@/components/FilterModal';
 import SeriesPickerModal from '@/components/SeriesPickerModal';
 import ImageCropper from '@/components/ImageCropper';
 import DraftPanel from '@/components/DraftPanel';
+import FormChapterGrid from '@/components/FormChapterGrid';
 import {
   GRID_GAP,
   GRID_PADDING,
@@ -21,6 +22,18 @@ import { capMatches, findChapterMatches, normalizeQueryText, parseSearchQuery, R
 import { getSeriesCardMetrics } from '@/utils/sizeOps';
 import { DEFAULT_GROUP_TAG, GROUP_TAGS, getGroupTag, sameSeriesListIgnoringGroupTag } from '@/utils/groupTagOps';
 import { hasGroupFilter, maskToTags, matchesGroupMask, toggleGroupBit } from '@/utils/groupFilterOps';
+import {
+  applyOverrides,
+  chapterCount,
+  countChangedCells,
+  createEmptyOverrides,
+  setRegularOverride,
+  setSpecialOverride,
+  specialChapterCount,
+  toggleRegularOverride,
+  toggleSpecialOverride,
+  type FormOverrides,
+} from '@/utils/formChapterOps';
 import {
   applyGroupDraft,
   computeCreateParentId,
@@ -121,6 +134,7 @@ export default function HomeScreen() {
   const [formSelectedTagChips, setFormSelectedTagChips] = useState<string[]>([]);
   const [formNewTags, setFormNewTags] = useState('');
   const [previewChapters, setPreviewChapters] = useState<Chapter[]>([]);
+  const [formOverrides, setFormOverrides] = useState<FormOverrides>(createEmptyOverrides());
 
   const [chapterFilter, setChapterFilter] = useState<ChapterFilter>('all');
 
@@ -211,6 +225,14 @@ export default function HomeScreen() {
       addedChildIds: formAddedChildIds,
     });
   }, [editingSeriesId, seriesList, formGroupId, formRemovedChildIds, formAddedChildIds]);
+
+  // Bộ đang sửa (baseline lưới form) — không lưu bản sao danh sách tập, chỉ tham chiếu seriesList.
+  const editingBaseline = useMemo(
+    () => (editingSeriesId ? seriesList.find((s) => s.id === editingSeriesId) ?? null : null),
+    [editingSeriesId, seriesList],
+  );
+  const editingBaselineRef = useRef<MangaSeries | null>(null);
+  editingBaselineRef.current = editingBaseline;
 
   // "Đang lọc" = đang lọc theo tag hoặc theo nhóm. Tìm kiếm đi nhánh renderSearchResults riêng nên không tính ở đây.
   const isFiltering = selectedFilterTags.length > 0 || tagFilter !== 'all' || hasGroupFilter(selectedGroupMask);
@@ -738,6 +760,7 @@ export default function HomeScreen() {
     setFormTotal(String(series.totalChapters));
     setFormSelectedTagChips(series.tags || []);
     setFormNewTags('');
+    setFormOverrides(createEmptyOverrides());
 
     const isGroup = series.isGroup === true;
     setFormIsGroup(isGroup);
@@ -768,6 +791,7 @@ export default function HomeScreen() {
     setFormSelectedTagChips([]);
     setFormNewTags('');
     setPreviewChapters([]);
+    setFormOverrides(createEmptyOverrides());
     setEditingSeriesId(null);
     setFormGroupValues({});
     setOpenGroupDropdownId(null);
@@ -937,6 +961,14 @@ export default function HomeScreen() {
     // Số tập thường "đã có" bị rơi khi giảm total (chỉ nhánh SỬA bộ thường).
     const dropped = editingSeriesId && !isGroup ? countOwnedChaptersDropped(existing?.chapters, total) : 0;
 
+    // Số ô tập đã thay đổi trong lưới (thường + đặc biệt), không tính ô cut và ô mới chưa chạm.
+    const changedCellCount = editingSeriesId && !isGroup
+      ? (() => {
+          const c = countChangedCells(existing?.chapters ?? [], existing?.specialChapters, total, formOverrides);
+          return c.regular + c.special;
+        })()
+      : 0;
+
     // Giữ nguyên hành vi xem trước: tập MỚI (số không có trong existing) lấy trạng thái
     // từ previewChapters nếu người dùng đã đổi trong form.
     const withPreview = (chapters: Chapter[], existingChapters: Chapter[]): Chapter[] =>
@@ -984,14 +1016,14 @@ export default function HomeScreen() {
           }
           savedSeries = { ...ex, name };
         } else {
-          const existingChapters = ex.chapters || [];
-          const newChapters = withPreview(buildChaptersForTotal(existingChapters, total), existingChapters);
+          const applied = applyOverrides(ex, total, formOverrides);
           savedSeries = {
             ...ex,
             name,
             totalChapters: total,
             tags: tags.length ? tags : ex.tags ?? [],
-            chapters: newChapters,
+            chapters: applied.chapters,
+            ...(applied.specialChapters !== undefined ? { specialChapters: applied.specialChapters } : {}),
           } as MangaSeries;
         }
         workingList = seriesList.map((s) => (s.id === editingSeriesId ? savedSeries : s));
@@ -1094,17 +1126,33 @@ export default function HomeScreen() {
       setShowCreateModal(false);
     };
 
+    const proceedToSave = () => {
+      // Nháp TẮT và có thay đổi tập trong lưới => xác nhận trước khi ghi (vẫn một lần record).
+      if (!draftMode && changedCellCount > 0) {
+        Alert.alert(
+          `Có ${changedCellCount} thay đổi tập`,
+          'Lưu các thay đổi trong lưới tập?',
+          [
+            { text: 'Hủy', style: 'cancel' },
+            { text: 'Lưu', onPress: doSave },
+          ],
+        );
+      } else {
+        doSave();
+      }
+    };
+
     if (dropped > 0) {
       Alert.alert(
         'Giảm số tập thường',
         `Tổng số tập mới là ${total}. Việc này sẽ xóa các tập từ ${total + 1} trở đi, trong đó có ${dropped} tập đã có. Tiếp tục?`,
         [
           { text: 'Hủy', style: 'cancel' },
-          { text: 'Tiếp tục', style: 'destructive', onPress: doSave },
+          { text: 'Tiếp tục', style: 'destructive', onPress: proceedToSave },
         ],
       );
     } else {
-      doSave();
+      proceedToSave();
     }
   };
 
@@ -1116,6 +1164,35 @@ export default function HomeScreen() {
           : ch,
       ),
     );
+  }, []);
+
+  // Lưới tập của form SỬA bộ: chỉ ghi vào overrides; việc áp vào dữ liệu thật xảy ra khi bấm Lưu (applyOverrides trong doSave).
+  const handleToggleRegularOverride = useCallback((number: number) => {
+    const base = editingBaselineRef.current;
+    const ch = base?.chapters.find((c) => c.number === number);
+    const baselineCount = ch ? chapterCount(ch) : 0;
+    setFormOverrides((prev) => toggleRegularOverride(prev, number, baselineCount));
+  }, []);
+
+  const handleToggleSpecialOverride = useCallback((id: string) => {
+    const base = editingBaselineRef.current;
+    const sp = base?.specialChapters?.find((c) => c.id === id);
+    const baselineCount = sp ? specialChapterCount(sp) : 0;
+    setFormOverrides((prev) => toggleSpecialOverride(prev, id, baselineCount));
+  }, []);
+
+  const handleSetRegularOverride = useCallback((number: number, count: number) => {
+    const base = editingBaselineRef.current;
+    const ch = base?.chapters.find((c) => c.number === number);
+    const baselineCount = ch ? chapterCount(ch) : 0;
+    setFormOverrides((prev) => setRegularOverride(prev, number, count, baselineCount));
+  }, []);
+
+  const handleSetSpecialOverride = useCallback((id: string, count: number) => {
+    const base = editingBaselineRef.current;
+    const sp = base?.specialChapters?.find((c) => c.id === id);
+    const baselineCount = sp ? specialChapterCount(sp) : 0;
+    setFormOverrides((prev) => setSpecialOverride(prev, id, count, baselineCount));
   }, []);
 
   // Mở modal điều chỉnh số lượng tập (thường)
@@ -2003,6 +2080,19 @@ export default function HomeScreen() {
                     keyboardType="number-pad"
                   />
 
+                  {editingSeriesId && editingBaseline && (
+                    <FormChapterGrid
+                      baseline={editingBaseline}
+                      total={parseTotalInput(formTotal)}
+                      overrides={formOverrides}
+                      chapterSize={chapterSize}
+                      onToggleRegular={handleToggleRegularOverride}
+                      onToggleSpecial={handleToggleSpecialOverride}
+                      onSetRegular={handleSetRegularOverride}
+                      onSetSpecial={handleSetSpecialOverride}
+                    />
+                  )}
+
               {attributeGroups.length > 0 && (
                 <View style={styles.attributeGroupsSection}>
                   <Text style={[styles.label, { marginTop: 12 }]}>Nhóm đặc điểm</Text>
@@ -2104,7 +2194,7 @@ export default function HomeScreen() {
                 onChangeText={setFormNewTags}
               />
 
-              {previewChapters.length > 0 && (
+              {!editingSeriesId && previewChapters.length > 0 && (
                 <View style={styles.previewSection}>
                   <Text style={styles.previewTitle}>
                     Xem trước {previewChapters.length} tập · Nhấn để đổi trạng thái
