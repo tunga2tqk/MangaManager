@@ -85,22 +85,6 @@ export const styles = StyleSheet.create({
     color: '#1e293b',
     paddingVertical: 0,
   },
-  draftButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    backgroundColor: '#f1f5f9',
-    borderRadius: 10,
-    paddingHorizontal: 6,
-    height: 48,
-  },
-  draftButtonText: {
-    fontSize: 12,
-    color: '#6366f1',
-    fontWeight: '600',
-  },
   filterButton: {
     flex: 1,
     height: 48,
@@ -116,11 +100,25 @@ export const styles = StyleSheet.create({
   },
   activeFilters: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
     gap: 8,
     paddingHorizontal: GRID_PADDING,
     paddingBottom: 8,
     backgroundColor: '#fff',
+  },
+  activeFiltersScroll: {
+    flex: 1,
+  },
+  activeFiltersScrollContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  clearFiltersButton: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   filterChip: {
     flexDirection: 'row',
@@ -203,6 +201,10 @@ export const styles = StyleSheet.create({
   groupPickerContent: {
     // Chừa khoảng đáy cho thanh điều hướng 3 nút (giống createModalContent).
     paddingBottom: 24,
+  },
+  quantityModalContent: {
+    // Chừa khoảng đáy để nội dung cửa sổ số tập không bị thanh điều hướng che.
+    paddingBottom: 56,
   },
   groupRow: {
     flexDirection: 'row',

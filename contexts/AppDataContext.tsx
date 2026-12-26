@@ -93,6 +93,8 @@ interface AppDataContextValue {
   handleChapterSizeChange: (value: number) => void;
   createRequestCount: number;
   requestCreateSeries: () => void;
+  draftRequestCount: number;
+  requestDraftToggle: () => void;
   backupEndpoint: string;
   setBackupEndpoint: React.Dispatch<React.SetStateAction<string>>;
   lastBackupDate: string | null;
@@ -274,6 +276,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const [hasSavedExportDir, setHasSavedExportDir] = useState(false);
   const [createRequestCount, setCreateRequestCount] = useState(0);
   const requestCreateSeries = useCallback(() => setCreateRequestCount((c) => c + 1), []);
+  const [draftRequestCount, setDraftRequestCount] = useState(0);
+  const requestDraftToggle = useCallback(() => setDraftRequestCount((c) => c + 1), []);
 
   useEffect(() => {
     (async () => {
@@ -761,6 +765,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     handleChapterSizeChange,
     createRequestCount,
     requestCreateSeries,
+    draftRequestCount,
+    requestDraftToggle,
     backupEndpoint,
     setBackupEndpoint,
     lastBackupDate,

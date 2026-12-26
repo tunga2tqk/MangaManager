@@ -1,15 +1,22 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import React from 'react';
+import { View } from 'react-native';
 
 import { HapticTab } from '@/components/haptic-tab';
 import { useAppData } from '@/contexts/AppDataContext';
+import { PENDING_GOLD } from '@/styles/homeStyles';
+
+export const unstable_settings = {
+  anchor: 'index',
+};
 
 export default function TabLayout() {
-  const { requestCreateSeries } = useAppData();
+  const { requestCreateSeries, requestDraftToggle, draftMode, countDraft, draftGroups } = useAppData();
 
   return (
     <Tabs
+      backBehavior="initialRoute"
       screenOptions={{
         tabBarActiveTintColor: '#6366f1',
         tabBarInactiveTintColor: '#94a3b8',
@@ -17,13 +24,6 @@ export default function TabLayout() {
         headerShown: false,
         tabBarButton: HapticTab,
       }}>
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Trang chủ',
-          tabBarIcon: ({ color }) => <Ionicons name="library-outline" size={24} color={color as string} />,
-        }}
-      />
       <Tabs.Screen
         name="add"
         options={{
@@ -38,6 +38,48 @@ export default function TabLayout() {
             requestCreateSeries();
           },
         })}
+      />
+      <Tabs.Screen
+        name="draft"
+        options={{
+          title: draftMode ? `Nháp (${countDraft})` : 'Nháp',
+          tabBarAccessibilityLabel: 'Nháp',
+          ...(draftMode
+            ? { tabBarInactiveTintColor: '#b45309', tabBarItemStyle: { backgroundColor: '#fef3c7' } }
+            : {}),
+          tabBarIcon: ({ color }) => (
+            <View>
+              <Ionicons name="create-outline" size={24} color={draftMode ? '#b45309' : (color as string)} />
+              {draftMode && draftGroups.mode === 'groups' ? (
+                <View
+                  style={{
+                    position: 'absolute',
+                    top: -2,
+                    right: -4,
+                    width: 8,
+                    height: 8,
+                    borderRadius: 4,
+                    backgroundColor: PENDING_GOLD,
+                  }}
+                />
+              ) : null}
+            </View>
+          ),
+        }}
+        listeners={({ navigation }) => ({
+          tabPress: (e) => {
+            e.preventDefault();
+            navigation.navigate('index');
+            requestDraftToggle();
+          },
+        })}
+      />
+      <Tabs.Screen
+        name="index"
+        options={{
+          title: 'Trang chủ',
+          tabBarIcon: ({ color }) => <Ionicons name="library-outline" size={24} color={color as string} />,
+        }}
       />
       <Tabs.Screen
         name="history"
