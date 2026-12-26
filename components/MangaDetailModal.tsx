@@ -259,9 +259,8 @@ export default function MangaDetailModal({
               </Pressable>
             );
           })}
-          <Pressable style={styles.addSpecialButton} onPress={onAddSpecial}>
-            <Ionicons name="add" size={16} color="#4338ca" />
-            <Text style={styles.addSpecialButtonText}>+ Thêm</Text>
+          <Pressable style={styles.addSpecialButton} onPress={onAddSpecial} accessibilityLabel="Thêm tập đặc biệt">
+            <Ionicons name="add" size={20} color="#4338ca" />
           </Pressable>
         </View>
       )}
@@ -490,13 +489,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 10,
     minHeight: 44,
+    minWidth: 44,
     justifyContent: 'center',
     marginLeft: 'auto',
-  },
-  addSpecialButtonText: {
-    fontSize: 12,
-    color: '#4338ca',
-    fontWeight: '600',
   },
   specialSection: {},
   specialList: {

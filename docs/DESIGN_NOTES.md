@@ -99,6 +99,11 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   "Bỏ cả bộ" (revertSeries) khôi phục đủ tập; "Bỏ" riêng mục thông tin bộ khi đã đổi
   total về 0 để lại trạng thái trung gian totalChapters=N, chapters=[] (đúng thiết kế,
   vẫn khôi phục được bằng cách bỏ tiếp các mục tập hoặc Bỏ cả bộ).
+- Nút Nháp nay nằm trên thanh tab (thứ tự Thêm bộ, Nháp, Trang chủ, Lịch sử, Cài đặt) qua route giả
+  `app/(tabs)/draft.tsx`; bấm tab Nháp thì `_layout.tsx` chặn điều hướng (`e.preventDefault()`), chuyển về
+  `index` rồi gọi `requestDraftToggle()` — index.tsx nhận `draftRequestCount` và gọi lại `handleToggleDraft`
+  mới nhất (qua ref). Bảng Nháp vẫn là Modal nên mở được trên màn chi tiết (DraftPanel.tsx:343).
+
 
 ## 4. Cỡ hiển thị
 
@@ -181,6 +186,14 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   (record ép deferred khi draftMode, hooks/useMangaData.ts:284-287). Cả lưới chỉ ghi MỘT lần record trong
   `doSave` (index.tsx:1099 hoặc :1111), không ghi từng ô. `buildChaptersForTotal` giữ NGUYÊN mọi trường tập cũ
   (kể cả `count`) khi dựng lại theo total — sửa lỗi mất số bản (utils/seriesTotal.ts:24-37, đặc biệt :30).
+- (p) 2026-12-26 (Việc 18): nút Nháp chuyển từ toolbar Trang chủ xuống thanh tab (route giả draft, thứ tự
+  Thêm bộ/Nháp/Trang chủ/Lịch sử/Cài đặt); tab Nháp bật/tắt đúng `handleToggleDraft` cũ, icon `create-outline`,
+  bật thì chữ/icon #b45309 + nền tab #fef3c7 và chấm vàng PENDING_GOLD khi chia nhóm; Tabs dùng
+  `unstable_settings.anchor='index'` + `backBehavior='initialRoute'` để vẫn mở Trang chủ và Back về Trang chủ.
+  Nút "+ Thêm tập đặc biệt" chỉ còn icon (size 20, minWidth/minHeight 44). Cửa sổ số tập thêm `quantityModalContent`
+  paddingBottom 56. Hàng tag đang lọc một hàng cuộn ngang + nút xóa hết (>=44x44); chạm đúp chip tag (≤300ms) bỏ
+  riêng tag đó. Thêm effect dọn màn chi tiết khi bộ đang xem bị mất (vd "Xóa nháp").
+
 
 
 ## 8. Việc kế tiếp (chỉ danh sách)

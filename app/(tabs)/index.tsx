@@ -68,7 +68,7 @@ import {
 } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { PENDING_GOLD, styles } from '@/styles/homeStyles';
+import { styles } from '@/styles/homeStyles';
 
 type Screen = 'main' | 'detail';
 
@@ -96,7 +96,6 @@ export default function HomeScreen() {
     flushNow,
     draftMode,
     countDraft,
-    draftGroups,
     setDraftModeOn,
     exitDraftApply,
     exitDraftDiscard,
@@ -104,6 +103,7 @@ export default function HomeScreen() {
     seriesSize,
     chapterSize,
     createRequestCount,
+    draftRequestCount,
   } = useAppData();
 
   const [screen, setScreen] = useState<Screen>('main');
@@ -117,6 +117,9 @@ export default function HomeScreen() {
   const gridScrollRef = useRef<ScrollViewInstance>(null);
   const exitLockRef = useRef(false);
   const handledCreateRef = useRef(createRequestCount);
+  const handledDraftToggleRef = useRef(draftRequestCount);
+  const handleToggleDraftRef = useRef<(() => void) | null>(null);
+  const lastChipTapRef = useRef<{ tag: string; time: number }>({ tag: '', time: 0 });
   const [exitRequested, setExitRequested] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -474,6 +477,19 @@ export default function HomeScreen() {
   // Đóng modal Bộ lọc (tham chiếu ổn định cho React.memo).
   const handleCloseFilterModal = useCallback(() => setShowFilterModal(false), []);
 
+  // Chạm đúp một chip tag đang lọc (hai lần chạm cùng chip trong <= 300ms) → bỏ riêng tag đó.
+  // Chạm một lần không làm gì. Chỉ bỏ lọc, không đổi dữ liệu.
+  const handleChipTap = (tag: string) => {
+    const now = Date.now();
+    const last = lastChipTapRef.current;
+    if (last.tag === tag && now - last.time <= 300) {
+      setSelectedFilterTags((prev) => prev.filter((t) => t !== tag));
+      lastChipTapRef.current = { tag: '', time: 0 };
+      return;
+    }
+    lastChipTapRef.current = { tag, time: now };
+  };
+
   // Chọn bộ truyện từ modal Bộ lọc: mở chi tiết rồi đóng modal.
   const handleFilterSelectSeries = useCallback((id: string) => {
     setDetailStack([id]);
@@ -542,6 +558,17 @@ export default function HomeScreen() {
     }
     setShowDraftPanel(true);
   }, [draftMode, countDraft, setDraftModeOn, exitDraftIfEmpty]);
+
+  // Cập nhật tham chiếu handleToggleDraft mới nhất (draftMode/countDraft thay đổi) cho effect bên dưới.
+  handleToggleDraftRef.current = handleToggleDraft;
+
+  // Phản hồi yêu cầu bật/tắt Nháp từ nút Nháp trên thanh tab (route giả "draft").
+  useEffect(() => {
+    if (draftRequestCount === handledDraftToggleRef.current) return;
+    handledDraftToggleRef.current = draftRequestCount;
+    setReturnToDraft(false);
+    handleToggleDraftRef.current?.();
+  }, [draftRequestCount]);
 
   // Hộp thoại Back khi đang có nháp (đặc tả 5). Chạm ra ngoài = ở lại app.
   const showExitDraftDialog = useCallback(() => {
@@ -728,6 +755,22 @@ export default function HomeScreen() {
     () => seriesList.find((s) => s.id === selectedId) ?? null,
     [seriesList, selectedId],
   );
+
+  // Khi bảng Nháp mở trên màn chi tiết, "Xóa nháp" có thể làm mất bộ đang xem
+  // (selectedSeries = null trong khi screen vẫn 'detail'). Dọn ngăn xếp điều hướng:
+  // bỏ các id không còn tồn tại; rỗng thì về main, còn thì về id cuối và reset bộ lọc tập.
+  useEffect(() => {
+    if (screen !== 'detail' || !selectedId) return;
+    if (seriesList.some((s) => s.id === selectedId)) return;
+    const nextStack = detailStack.filter((id) => seriesList.some((s) => s.id === id));
+    if (nextStack.length === 0) {
+      goToMainScreen();
+      return;
+    }
+    setDetailStack(nextStack);
+    setSelectedId(nextStack[nextStack.length - 1]);
+    setChapterFilter('all');
+  }, [screen, selectedId, detailStack, seriesList, goToMainScreen]);
 
   const filteredChapters = useMemo(() => {
     if (!selectedSeries) return [];
@@ -1751,35 +1794,9 @@ export default function HomeScreen() {
           )}
         </View>
 
-        <Pressable
-          style={[
-            styles.draftButton,
-            draftMode && { backgroundColor: '#fef3c7', borderWidth: 1, borderColor: PENDING_GOLD },
-          ]}
-          onPress={handleToggleDraft}
-          accessibilityLabel="Nháp">
-          <Ionicons name="create-outline" size={18} color={draftMode ? '#b45309' : '#6366f1'} />
-          {draftMode && draftGroups.mode === 'groups' ? (
-            <View
-              style={{
-                position: 'absolute',
-                top: 4,
-                right: 4,
-                width: 8,
-                height: 8,
-                borderRadius: 4,
-                backgroundColor: PENDING_GOLD,
-              }}
-            />
-          ) : null}
-          <Text
-            style={[styles.draftButtonText, draftMode && { color: '#b45309' }]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.7}>
-            {draftMode ? `Nháp (${countDraft})` : 'Nháp'}
-          </Text>
-        </Pressable>
+        {/* Nút Nháp đã chuyển xuống thanh tab. Giữ chỗ trống (flex 1, cao 48) để ô
+            tìm kiếm và nút lọc giữ nguyên kích thước — chỗ này dành cho Việc 20. */}
+        <View style={{ flex: 1, height: 48 }} />
 
         <Pressable
           style={[
@@ -1794,20 +1811,37 @@ export default function HomeScreen() {
 
       {(selectedFilterTags.length > 0 || tagFilter !== 'all' || hasGroupFilter(selectedGroupMask)) && (
         <View style={styles.activeFilters}>
-          {selectedFilterTags.map((t) => (
-            <View key={t} style={styles.filterChip}>
-              <Text style={styles.filterChipText}>{t}</Text>
-            </View>
-          ))}
-          {tagFilter !== 'all' && (
-            <View style={styles.filterChip}>
-              <Text style={styles.filterChipText}>{tagFilter}</Text>
-            </View>
-          )}
-          {hasGroupFilter(selectedGroupMask) && (
-            <View style={styles.filterChip}>
-              <Text style={styles.filterChipText}>Nhóm {maskToTags(selectedGroupMask).join(', ')}</Text>
-            </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.activeFiltersScroll}
+            contentContainerStyle={styles.activeFiltersScrollContent}>
+            {selectedFilterTags.map((t) => (
+              <Pressable key={t} style={styles.filterChip} onPress={() => handleChipTap(t)}>
+                <Text style={styles.filterChipText}>{t}</Text>
+              </Pressable>
+            ))}
+            {tagFilter !== 'all' && (
+              <View style={styles.filterChip}>
+                <Text style={styles.filterChipText}>{tagFilter}</Text>
+              </View>
+            )}
+            {hasGroupFilter(selectedGroupMask) && (
+              <View style={styles.filterChip}>
+                <Text style={styles.filterChipText}>Nhóm {maskToTags(selectedGroupMask).join(', ')}</Text>
+              </View>
+            )}
+          </ScrollView>
+          {(selectedFilterTags.length > 0 || tagFilter !== 'all') && (
+            <Pressable
+              style={styles.clearFiltersButton}
+              onPress={() => {
+                setSelectedFilterTags([]);
+                setTagFilter('all');
+              }}
+              accessibilityLabel="Xóa tất cả tag đang lọc">
+              <Ionicons name="close-circle" size={20} color="#64748b" />
+            </Pressable>
           )}
         </View>
       )}
@@ -2451,7 +2485,7 @@ export default function HomeScreen() {
           style={{ flex: 1 }}>
           <View style={styles.modalOverlay}>
             <Pressable style={styles.modalBackdrop} onPress={Keyboard.dismiss} />
-            <View style={styles.modalContent}>
+            <View style={[styles.modalContent, styles.quantityModalContent]}>
               <ScrollView
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
