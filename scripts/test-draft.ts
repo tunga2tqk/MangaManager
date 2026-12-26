@@ -959,6 +959,30 @@ assert(
   'parseDraft: file cũ có activeGroupId thừa → bỏ field, phần còn lại nguyên vẹn',
 );
 
+// serialize / parse draftPaused
+const scOpsForPaused = [
+  mkOp('dp-1', 'đổi tên', diffSeriesLists([makeSeries({ id: 'dp-a', name: 'A' })], [makeSeries({ id: 'dp-a', name: 'B' })]), 'deferred'),
+];
+const pausedSerialized = serializeDraft({ draftMode: false, draftPaused: true, ops: scOpsForPaused, groups: EMPTY_DRAFT_GROUPS });
+assert(pausedSerialized.draftPaused === true, 'serializeDraft: paused true ghi draftPaused true');
+assert(JSON.stringify(pausedSerialized).includes('"draftPaused":true'), 'serializeDraft: paused true có trong JSON');
+
+const unpausedSerialized = serializeDraft({ draftMode: true, draftPaused: false, ops: scOpsForPaused, groups: EMPTY_DRAFT_GROUPS });
+assert(!('draftPaused' in unpausedSerialized), 'serializeDraft: draftPaused false không ghi trường');
+assert(!JSON.stringify(unpausedSerialized).includes('draftPaused'), 'serializeDraft: draftPaused false không có trong JSON');
+
+const oldDraftNoPaused = parseDraft({ draftMode: true, ops: scOpsForPaused, groups: EMPTY_DRAFT_GROUPS });
+assert(oldDraftNoPaused.draftPaused === false, 'parseDraft: file cũ không có draftPaused => false');
+
+const validPausedParsed = parseDraft({ draftMode: false, draftPaused: true, ops: scOpsForPaused, groups: EMPTY_DRAFT_GROUPS });
+assert(validPausedParsed.draftPaused === true && validPausedParsed.draftMode === false, 'parseDraft: draftPaused true hợp lệ (mode false, có op)');
+
+const invalidPausedMode = parseDraft({ draftMode: true, draftPaused: true, ops: scOpsForPaused, groups: EMPTY_DRAFT_GROUPS });
+assert(invalidPausedMode.draftPaused === false, 'parseDraft: draftPaused true nhưng draftMode true => false');
+
+const invalidPausedNoOps = parseDraft({ draftMode: false, draftPaused: true, ops: [], groups: EMPTY_DRAFT_GROUPS });
+assert(invalidPausedNoOps.draftPaused === false, 'parseDraft: draftPaused true nhưng không op => false');
+
 // deepFreeze mọi tham số → không mutate (nếu mutate sẽ throw TypeError trong strict mode).
 const frzListAfter = deepFreeze([
   makeSeries({ id: 'frz', name: 'F2', totalChapters: 1, chapters: [ch(1)] }),

@@ -182,7 +182,13 @@ export function summarizePendingOps(ops: PendingOp[]): ChangeSummary {
 }
 
 /** Giải quyết chế độ ghi lịch sử cuối cùng của một thao tác. */
-export function resolveHistoryMode(requested: HistoryMode, ops: PendingOp[]): HistoryMode {
+export function resolveHistoryMode(
+  requested: HistoryMode,
+  ops: PendingOp[],
+  paused = false,
+): HistoryMode {
+  // Tạm tắt nháp: trả nguyên requested, không ép 'now' thành 'deferred'.
+  if (paused) return requested;
   if (requested === 'now' && ops.some((op) => op.historyMode === 'deferred')) {
     return 'deferred';
   }
@@ -304,12 +310,16 @@ export function formatChangeList(changes: SeriesChange[], maxLines = 10): string
 
 export const INITIAL_JOURNAL: JournalState = { ops: [], truncated: false };
 
-/** Đẩy một op vào nhật ký; vượt cap thì bỏ op cũ nhất và đánh dấu truncated. */
+/** Đẩy một op vào nhật ký; vượt cap thì bỏ op cũ nhất KHÔNG phải 'deferred' và đánh dấu truncated. */
 export function journalPush(state: JournalState, op: PendingOp, cap = 200): JournalState {
   const ops = [...state.ops, op];
   let truncated = state.truncated;
-  if (ops.length > cap) {
-    ops.splice(0, ops.length - cap);
+  // Khi vượt cap: chỉ bỏ op cũ nhất KHÔNG phải 'deferred'. Không bao giờ bỏ op
+  // 'deferred', kể cả khi vì thế danh sách vượt quá cap.
+  while (ops.length > cap) {
+    const idx = ops.findIndex((o) => o.historyMode !== 'deferred');
+    if (idx === -1) break;
+    ops.splice(idx, 1);
     truncated = true;
   }
   return { ops, truncated };

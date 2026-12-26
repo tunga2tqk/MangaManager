@@ -1125,6 +1125,8 @@ export function applyAll(
 /** Dữ liệu nháp để lưu/đọc cùng payload autosave. */
 export interface DraftPersistence {
   draftMode: boolean;
+  /** Tạm tắt nháp: giữ nguyên nháp nhưng thao tác mới ghi thẳng. Chỉ lưu khi true. */
+  draftPaused?: boolean;
   /** Nháp đã gộp mỗi bộ thành một op (before = trước nháp, after = hiện tại). */
   ops: PendingOp[];
   groups: DraftGroupsState;
@@ -1133,6 +1135,7 @@ export interface DraftPersistence {
 /** Kết quả đọc nháp từ file. droppedCount = số mục hỏng đã bỏ. */
 export interface ParsedDraft {
   draftMode: boolean;
+  draftPaused: boolean;
   ops: PendingOp[];
   groups: DraftGroupsState;
   droppedCount: number;
@@ -1164,7 +1167,10 @@ export function serializeDraft(state: DraftPersistence): DraftPersistence {
     historyMode: 'deferred',
     changes: [c],
   }));
-  return { draftMode: state.draftMode, ops, groups: state.groups };
+  const result: DraftPersistence = { draftMode: state.draftMode, ops, groups: state.groups };
+  // Chỉ ghi trường draftPaused khi true: file cũ và file khi không tạm tắt giữ nguyên định dạng.
+  if (state.draftPaused === true) result.draftPaused = true;
+  return result;
 }
 
 function isValidSeriesRef(v: unknown): v is MangaSeries | null {
@@ -1208,9 +1214,9 @@ function parseGroupsState(raw: unknown): DraftGroupsState {
  */
 export function parseDraft(raw: unknown): ParsedDraft {
   if (typeof raw !== 'object' || raw === null) {
-    return { draftMode: false, ops: [], groups: EMPTY_DRAFT_GROUPS, droppedCount: 0 };
+    return { draftMode: false, draftPaused: false, ops: [], groups: EMPTY_DRAFT_GROUPS, droppedCount: 0 };
   }
-  const obj = raw as { draftMode?: unknown; ops?: unknown; groups?: unknown };
+  const obj = raw as { draftMode?: unknown; draftPaused?: unknown; ops?: unknown; groups?: unknown };
   const draftMode = obj.draftMode === true;
   const groups = parseGroupsState(obj.groups);
   const ops: PendingOp[] = [];
@@ -1245,7 +1251,10 @@ export function parseDraft(raw: unknown): ParsedDraft {
       });
     }
   }
-  return { draftMode, ops, groups, droppedCount };
+  // Bất biến: draftPaused = true chỉ khi raw.draftPaused === true, draftMode không true
+  // và còn ít nhất 1 op hợp lệ.
+  const draftPaused = obj.draftPaused === true && !draftMode && ops.length > 0;
+  return { draftMode, draftPaused, ops, groups, droppedCount };
 }
 
 

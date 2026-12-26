@@ -51,9 +51,11 @@ interface AppDataContextValue {
   pendingTouched: TouchedByDeferred;
   hasDeferredOps: boolean;
   draftMode: boolean;
+  draftPaused: boolean;
   countDraft: number;
   baseList: MangaSeries[];
   draftItems: DraftItem[];
+  pauseDraft: () => void;
   setDraftModeOn: () => void;
   exitDraftApply: () => void;
   exitDraftDiscard: () => void;
@@ -235,9 +237,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     pendingTouched,
     hasDeferredOps,
     draftMode,
+    draftPaused,
     countDraft,
     baseList,
     draftItems,
+    pauseDraft,
     setDraftModeOn,
     exitDraftApply,
     exitDraftDiscard,
@@ -734,9 +738,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     pendingTouched,
     hasDeferredOps,
     draftMode,
+    draftPaused,
     countDraft,
     baseList,
     draftItems,
+    pauseDraft,
     setDraftModeOn,
     exitDraftApply,
     exitDraftDiscard,

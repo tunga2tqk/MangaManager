@@ -118,6 +118,8 @@ export function useMangaData() {
 
   const [draftMode, setDraftMode] = useState(false);
   const draftModeRef = useRef(false);
+  const [draftPaused, setDraftPaused] = useState(false);
+  const draftPausedRef = useRef(false);
   const [draftGroups, setDraftGroups] = useState<DraftGroupsState>(EMPTY_DRAFT_GROUPS);
   const draftGroupsRef = useRef<DraftGroupsState>(EMPTY_DRAFT_GROUPS);
 
@@ -162,8 +164,10 @@ export function useMangaData() {
         setPendingOps(parsedDraft.ops);
         draftModeRef.current = parsedDraft.draftMode;
         setDraftMode(parsedDraft.draftMode);
+        draftPausedRef.current = parsedDraft.draftPaused;
+        setDraftPaused(parsedDraft.draftPaused);
         // Vệ sinh nhóm nháp khi khôi phục: bỏ bộ không còn tồn tại, hỏng thì về không chia.
-        const restoredGroups = parsedDraft.draftMode
+        const restoredGroups = parsedDraft.draftMode || parsedDraft.draftPaused
           ? sanitizeDraftGroups(seriesListRef.current, parsedDraft.ops, parsedDraft.groups)
           : EMPTY_DRAFT_GROUPS;
         draftGroupsRef.current = restoredGroups;
@@ -183,9 +187,9 @@ export function useMangaData() {
       seriesList,
       history: changeHistory,
       attributeGroups,
-      draft: serializeDraft({ draftMode, ops: pendingOps, groups: draftGroups }),
+      draft: serializeDraft({ draftMode, draftPaused, ops: pendingOps, groups: draftGroups }),
     }),
-    [seriesList, changeHistory, attributeGroups, draftMode, pendingOps, draftGroups],
+    [seriesList, changeHistory, attributeGroups, draftMode, draftPaused, pendingOps, draftGroups],
   );
 
   const { flush } = useAutoSave(
@@ -280,7 +284,7 @@ export function useMangaData() {
     ): boolean => {
       const requestedMode: HistoryMode =
         opts?.history === 'none' ? 'none' : opts?.history === false ? 'deferred' : 'now';
-      let historyMode: HistoryMode = resolveHistoryMode(requestedMode, pendingOpsRef.current);
+      let historyMode: HistoryMode = resolveHistoryMode(requestedMode, pendingOpsRef.current, draftPausedRef.current);
       // Chế độ nháp: mọi op không phải ảnh ('none') đều thành deferred (nháp), kể cả 'now'.
       if (draftModeRef.current && historyMode !== 'none') {
         historyMode = 'deferred';
@@ -352,7 +356,7 @@ export function useMangaData() {
       const ok = record('Đổi nhóm bộ truyện', next, { history: 'none' });
       if (!ok) return;
       // Trong chế độ chia nhóm: dời cả cụm nháp sang nhóm đúng nhãn (không đổi thêm nhãn thật).
-      if (draftModeRef.current && draftGroupsRef.current.mode === 'groups') {
+      if ((draftModeRef.current || draftPausedRef.current) && draftGroupsRef.current.mode === 'groups') {
         const nextGroups = retagClusterInGroups(
           seriesListRef.current,
           pendingOpsRef.current,
@@ -371,10 +375,16 @@ export function useMangaData() {
   );
 
   const setDraftModeOn = useCallback(() => {
+    const wasPaused = draftPausedRef.current;
     draftModeRef.current = true;
     setDraftMode(true);
-    draftGroupsRef.current = EMPTY_DRAFT_GROUPS;
-    setDraftGroups(EMPTY_DRAFT_GROUPS);
+    draftPausedRef.current = false;
+    setDraftPaused(false);
+    // Đang tạm tắt thì bật lại và GIỮ draftGroups; còn không thì reset nhóm như cũ.
+    if (!wasPaused) {
+      draftGroupsRef.current = EMPTY_DRAFT_GROUPS;
+      setDraftGroups(EMPTY_DRAFT_GROUPS);
+    }
     void flushNow();
   }, [flushNow]);
 
@@ -389,6 +399,8 @@ export function useMangaData() {
     commitPendingOps(result.ops);
     draftModeRef.current = false;
     setDraftMode(false);
+    draftPausedRef.current = false;
+    setDraftPaused(false);
     draftGroupsRef.current = EMPTY_DRAFT_GROUPS;
     setDraftGroups(EMPTY_DRAFT_GROUPS);
     void flushNow();
@@ -400,24 +412,62 @@ export function useMangaData() {
     commitPendingOps(result.ops);
     draftModeRef.current = false;
     setDraftMode(false);
+    draftPausedRef.current = false;
+    setDraftPaused(false);
     draftGroupsRef.current = EMPTY_DRAFT_GROUPS;
     setDraftGroups(EMPTY_DRAFT_GROUPS);
     void flushNow();
   }, [revertAll, commitSeriesList, commitPendingOps, flushNow]);
 
   const exitDraftIfEmpty = useCallback(() => {
-    if (!draftModeRef.current) return;
+    if (!draftModeRef.current && !draftPausedRef.current) return;
     if (countDraftItems(seriesListRef.current, pendingOpsRef.current) === 0) {
       // Bất biến: draftMode tắt ⇒ không còn op deferred nào. Dọn nháp "mồ côi"
       // đã triệt tiêu (net-zero) trước khi tắt để viền vàng không còn sót.
       commitPendingOps(pendingOpsRef.current.filter((op) => op.historyMode !== 'deferred'));
       draftModeRef.current = false;
       setDraftMode(false);
+      draftPausedRef.current = false;
+      setDraftPaused(false);
       draftGroupsRef.current = EMPTY_DRAFT_GROUPS;
       setDraftGroups(EMPTY_DRAFT_GROUPS);
       void flushNow();
     }
   }, [flushNow, commitPendingOps]);
+
+  /** Khi đang tạm tắt mà hết mục nháp thì thoát tạm tắt (giữ nguyên dữ liệu thật). */
+  const exitPauseIfEmpty = useCallback(() => {
+    if (!draftPausedRef.current) return;
+    if (countDraftItems(seriesListRef.current, pendingOpsRef.current) === 0) {
+      draftPausedRef.current = false;
+      setDraftPaused(false);
+      draftGroupsRef.current = EMPTY_DRAFT_GROUPS;
+      setDraftGroups(EMPTY_DRAFT_GROUPS);
+      void flushNow();
+    }
+  }, [flushNow]);
+
+  /** Tạm tắt nháp: giữ nguyên nháp, thao tác mới ghi thẳng vào dữ liệu thật. */
+  const pauseDraft = useCallback(() => {
+    if (!draftModeRef.current) return;
+    if (countDraftItems(seriesListRef.current, pendingOpsRef.current) === 0) {
+      // Không còn mục nháp: tắt hẳn như exitDraftIfEmpty (dọn op deferred mồ côi).
+      commitPendingOps(pendingOpsRef.current.filter((op) => op.historyMode !== 'deferred'));
+      draftModeRef.current = false;
+      setDraftMode(false);
+      draftPausedRef.current = false;
+      setDraftPaused(false);
+      draftGroupsRef.current = EMPTY_DRAFT_GROUPS;
+      setDraftGroups(EMPTY_DRAFT_GROUPS);
+      void flushNow();
+      return;
+    }
+    draftModeRef.current = false;
+    setDraftMode(false);
+    draftPausedRef.current = true;
+    setDraftPaused(true);
+    void flushNow();
+  }, [commitPendingOps, flushNow]);
 
   /** Bỏ một mục nháp (không hỏi xác nhận); cập nhật seriesList + pendingOps cùng lúc rồi flush. */
   const revertDraftItem = useCallback(
@@ -441,9 +491,10 @@ export function useMangaData() {
       }
       commitSeriesList(result.list);
       commitPendingOps(result.ops);
+      exitPauseIfEmpty();
       void flushNow();
     },
-    [commitSeriesList, commitPendingOps, flushNow],
+    [commitSeriesList, commitPendingOps, exitPauseIfEmpty, flushNow],
   );
 
   /** Bỏ cả bộ nháp (kể cả cụm cha-con kéo theo); trả danh sách id bộ bị ảnh hưởng. */
@@ -456,15 +507,16 @@ export function useMangaData() {
       const result = revertSeries(list, ops, seriesId);
       commitSeriesList(result.list);
       commitPendingOps(result.ops);
+      exitPauseIfEmpty();
       void flushNow();
       return { affectedSeriesIds };
     },
-    [commitSeriesList, commitPendingOps, flushNow],
+    [commitSeriesList, commitPendingOps, exitPauseIfEmpty, flushNow],
   );
 
   /** Bắt đầu chia nhóm từ 'none': chia theo các nhãn đang có trong nháp. */
   const startSplitGroups = useCallback(() => {
-    if (!draftModeRef.current) return;
+    if (!draftModeRef.current && !draftPausedRef.current) return;
     if (draftGroupsRef.current.mode !== 'none') return;
     const next = splitDraftByTags(
       seriesListRef.current,
@@ -478,7 +530,7 @@ export function useMangaData() {
 
   /** Thoát chế độ chia nhóm: về 'none' nhưng GIỮ NGUYÊN mọi mục nháp (op deferred) và nhãn thật. */
   const ungroupDraft = useCallback(() => {
-    if (!draftModeRef.current) return;
+    if (!draftModeRef.current && !draftPausedRef.current) return;
     if (draftGroupsRef.current.mode !== 'groups') return;
     const next = clearDraftGroupsState();
     draftGroupsRef.current = next;
@@ -560,9 +612,10 @@ export function useMangaData() {
       commitPendingOps(result.ops);
       draftGroupsRef.current = result.groups;
       setDraftGroups(result.groups);
+      exitPauseIfEmpty();
       void flushNow();
     },
-    [commitSeriesList, commitPendingOps, flushNow],
+    [commitSeriesList, commitPendingOps, exitPauseIfEmpty, flushNow],
   );
 
   /** Áp dụng một nhóm (nháp vẫn bật); nhóm rỗng thì không làm gì. Ghi một mục lịch sử. */
@@ -582,9 +635,10 @@ export function useMangaData() {
       );
       draftGroupsRef.current = result.groups;
       setDraftGroups(result.groups);
+      exitPauseIfEmpty();
       void flushNow();
     },
-    [commitPendingOps, addHistory, flushNow],
+    [commitPendingOps, addHistory, exitPauseIfEmpty, flushNow],
   );
 
   const beginSession = useCallback(() => {
@@ -765,9 +819,11 @@ export function useMangaData() {
     saveError,
     flushNow,
     draftMode,
+    draftPaused,
     countDraft: draftCount,
     baseList,
     draftItems,
+    pauseDraft,
     setDraftModeOn,
     exitDraftApply,
     exitDraftDiscard,
