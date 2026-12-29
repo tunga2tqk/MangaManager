@@ -57,6 +57,7 @@ import {
   nextGroupId,
   normalizeDeferredOps,
   parseDraft,
+  rebaseDraftOps,
   removeGroupAndRevert,
   retagClusterInGroups,
   revertAll,
@@ -244,6 +245,20 @@ export function useMangaData() {
     setPendingOps(next);
   }, []);
 
+  /** Khi đang tạm tắt mà hết mục nháp thì thoát tạm tắt (giữ nguyên dữ liệu thật). */
+  const exitPauseIfEmpty = useCallback(() => {
+    if (!draftPausedRef.current) return;
+    if (countDraftItems(seriesListRef.current, pendingOpsRef.current) === 0) {
+      // Bỏ op deferred còn sót (net-zero) trước khi tắt cờ để thao tác 'now' sau không bị ép thành deferred.
+      commitPendingOps(pendingOpsRef.current.filter((op) => op.historyMode !== 'deferred'));
+      draftPausedRef.current = false;
+      setDraftPaused(false);
+      draftGroupsRef.current = EMPTY_DRAFT_GROUPS;
+      setDraftGroups(EMPTY_DRAFT_GROUPS);
+      void flushNow();
+    }
+  }, [flushNow, commitPendingOps]);
+
   const getSeriesList = useCallback((): MangaSeries[] => seriesListRef.current, []);
 
   const pendingSummary = useMemo(() => summarizePendingOps(pendingOps), [pendingOps]);
@@ -299,7 +314,9 @@ export function useMangaData() {
 
       const op = createPendingOp(label, diff, { detail: opts?.detail, historyMode });
       const prev = pendingOpsRef.current;
-      const next = journalPush({ ops: prev, truncated: false }, op);
+      // Tạm tắt nháp: dịch bản gốc của các nháp đang có trước khi ghi op mới (mọi historyMode).
+      const baseOps = draftPausedRef.current ? rebaseDraftOps(cur, after, prev) : prev;
+      const next = journalPush({ ops: baseOps, truncated: false }, op);
       // Chế độ nháp: chuẩn hóa ngay để loại op deferred triệt tiêu (net-zero),
       // giữ pendingOps sạch, không để lại viền vàng ma hay op mồ côi.
       let nextOps = next.ops;
@@ -308,6 +325,23 @@ export function useMangaData() {
         nextOps = normalized;
       }
       commitPendingOps(nextOps);
+
+      // Tạm tắt nháp: vệ sinh nhóm nháp (bỏ bộ không còn mục nháp) rồi thoát nếu hết nháp.
+      if (draftPausedRef.current) {
+        if (draftGroupsRef.current.mode === 'groups') {
+          const draftIds = new Set(listDraftItems(after, nextOps).map((i) => i.seriesId));
+          const seriesToGroup: Record<string, string> = {};
+          for (const [sid, gid] of Object.entries(draftGroupsRef.current.seriesToGroup)) {
+            if (draftIds.has(sid)) seriesToGroup[sid] = gid;
+          }
+          if (Object.keys(seriesToGroup).length !== Object.keys(draftGroupsRef.current.seriesToGroup).length) {
+            const nextGroups = { ...draftGroupsRef.current, seriesToGroup };
+            draftGroupsRef.current = nextGroups;
+            setDraftGroups(nextGroups);
+          }
+        }
+        exitPauseIfEmpty();
+      }
 
       // Chia nhóm: bộ lần đầu có mục nháp (sau op này) gán theo quy tắc (cụm cha-con / nhãn Nhóm).
       if (draftModeRef.current && historyMode === 'deferred' && draftGroupsRef.current.mode === 'groups') {
@@ -336,7 +370,7 @@ export function useMangaData() {
 
       return true;
     },
-    [addHistory, commitSeriesList, commitPendingOps],
+    [addHistory, commitSeriesList, commitPendingOps, exitPauseIfEmpty],
   );
 
   const clear = useCallback(() => {
@@ -434,18 +468,6 @@ export function useMangaData() {
       void flushNow();
     }
   }, [flushNow, commitPendingOps]);
-
-  /** Khi đang tạm tắt mà hết mục nháp thì thoát tạm tắt (giữ nguyên dữ liệu thật). */
-  const exitPauseIfEmpty = useCallback(() => {
-    if (!draftPausedRef.current) return;
-    if (countDraftItems(seriesListRef.current, pendingOpsRef.current) === 0) {
-      draftPausedRef.current = false;
-      setDraftPaused(false);
-      draftGroupsRef.current = EMPTY_DRAFT_GROUPS;
-      setDraftGroups(EMPTY_DRAFT_GROUPS);
-      void flushNow();
-    }
-  }, [flushNow]);
 
   /** Tạm tắt nháp: giữ nguyên nháp, thao tác mới ghi thẳng vào dữ liệu thật. */
   const pauseDraft = useCallback(() => {

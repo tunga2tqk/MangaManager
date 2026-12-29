@@ -880,6 +880,268 @@ export function sanitizeDraftGroups(
 }
 
 
+// ---------- 3b. Dịch bản gốc khi tạm tắt nháp (rebase) ----------
+
+/** Giá trị "số bản" của một tập: owned → count (mặc định 1), missing → 0. */
+function ownedValueOf(item: { status: ChapterStatus; count?: number }): number {
+  return item.status === 'owned' ? (item.count ?? 1) : 0;
+}
+
+/** Chép nguyên status/count của một tập (giữ count undefined khác count 1). */
+function statusCountCopy(item: { status: ChapterStatus; count?: number }): {
+  status: ChapterStatus;
+  count?: number;
+} {
+  if (item.status === 'missing') return { status: 'missing' };
+  const out: { status: ChapterStatus; count?: number } = { status: 'owned' };
+  if (item.count !== undefined) out.count = item.count;
+  return out;
+}
+
+/** vB' = vA khác vC ? max(0, vB + vA - vC) : vB. */
+function rebaseStatusCount(
+  b: { status: ChapterStatus; count?: number },
+  c: { status: ChapterStatus; count?: number },
+  a: { status: ChapterStatus; count?: number },
+): { status: ChapterStatus; count?: number } {
+  const vB = ownedValueOf(b);
+  const vC = ownedValueOf(c);
+  const vA = ownedValueOf(a);
+  const vBprime = vA !== vC ? Math.max(0, vB + vA - vC) : vB;
+  if (vBprime === vA) return statusCountCopy(a);
+  if (vBprime === 0) return { status: 'missing' };
+  return { status: 'owned', count: vBprime };
+}
+
+function tagsDiffer(a: string[] | undefined, b: string[] | undefined): boolean {
+  return JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
+}
+
+function rebaseTags(
+  b: { tags?: string[] },
+  c: { tags?: string[] },
+  a: { tags?: string[] },
+): string[] | undefined {
+  return tagsDiffer(a.tags, c.tags) ? a.tags : b.tags;
+}
+
+function cloneChapter(x: Chapter): Chapter {
+  return { ...x };
+}
+
+function cloneSpecial(x: SpecialChapter): SpecialChapter {
+  return { ...x };
+}
+
+function missingChapter(number: number): Chapter {
+  return { number, status: 'missing' };
+}
+
+function rebaseChapter(b: Chapter, c: Chapter, a: Chapter): Chapter {
+  const out: Chapter = { number: a.number, ...rebaseStatusCount(b, c, a) };
+  const tags = rebaseTags(b, c, a);
+  if (tags !== undefined) out.tags = tags;
+  return out;
+}
+
+function rebaseSpecial(b: SpecialChapter, c: SpecialChapter, a: SpecialChapter): SpecialChapter {
+  const out: SpecialChapter = {
+    id: a.id,
+    name: a.name !== c.name ? a.name : b.name,
+    ...rebaseStatusCount(b, c, a),
+  };
+  const tags = rebaseTags(b, c, a);
+  if (tags !== undefined) out.tags = tags;
+  return out;
+}
+
+function rebaseChapters(
+  bChapters: Chapter[],
+  cChapters: Chapter[],
+  aChapters: Chapter[],
+  totalChanged: boolean,
+  newTotal: number,
+): Chapter[] {
+  const bMap = new Map(bChapters.map((x) => [x.number, x] as const));
+  const cMap = new Map(cChapters.map((x) => [x.number, x] as const));
+
+  const result: Chapter[] = [];
+  const seen = new Set<number>();
+  for (const aItem of aChapters) {
+    const key = aItem.number;
+    seen.add(key);
+    const bItem = bMap.get(key);
+    const cItem = cMap.get(key);
+    if (cItem !== undefined) {
+      if (bItem !== undefined) {
+        result.push(rebaseChapter(bItem, cItem, aItem));
+      } else if (totalChanged) {
+        result.push(rebaseChapter(missingChapter(key), cItem, aItem));
+      }
+    } else {
+      result.push(cloneChapter(aItem));
+    }
+  }
+  for (const bItem of bChapters) {
+    if (seen.has(bItem.number)) continue;
+    if (cMap.has(bItem.number)) continue;
+    if (totalChanged && bItem.number > newTotal) continue;
+    result.push(cloneChapter(bItem));
+  }
+  return result;
+}
+
+function rebaseSpecialChapters(
+  bSpecials: SpecialChapter[],
+  cSpecials: SpecialChapter[],
+  aSpecials: SpecialChapter[],
+): SpecialChapter[] {
+  const bMap = new Map(bSpecials.map((x) => [x.id, x] as const));
+  const cMap = new Map(cSpecials.map((x) => [x.id, x] as const));
+
+  const result: SpecialChapter[] = [];
+  const seen = new Set<string>();
+  for (const aItem of aSpecials) {
+    const key = aItem.id;
+    seen.add(key);
+    const bItem = bMap.get(key);
+    const cItem = cMap.get(key);
+    if (cItem !== undefined) {
+      if (bItem !== undefined) {
+        result.push(rebaseSpecial(bItem, cItem, aItem));
+      }
+    } else {
+      result.push(cloneSpecial(aItem));
+    }
+  }
+  for (const bItem of bSpecials) {
+    if (seen.has(bItem.id)) continue;
+    if (cMap.has(bItem.id)) continue;
+    result.push(cloneSpecial(bItem));
+  }
+  return result;
+}
+
+function hasDraftItems(before: MangaSeries, after: MangaSeries): boolean {
+  if (infoChanged(before, after)) return true;
+  const change: SeriesChange = { id: before.id, before, after, indexBefore: null };
+  if (changedChapterNumbers(change).size > 0) return true;
+  if (changedSpecialChapterIds(change).size > 0) return true;
+  return false;
+}
+/** Đặt parentId về null nếu trỏ tới bộ không còn trong danh sách. Không mutate. */
+function fixDanglingParentIds(list: MangaSeries[]): MangaSeries[] {
+  const ids = new Set(list.map((s) => s.id));
+  let changed = false;
+  const next = list.map((s) => {
+    if (s.parentId && !ids.has(s.parentId)) {
+      changed = true;
+      return { ...s, parentId: null } as MangaSeries;
+    }
+    return s;
+  });
+  return changed ? next : list;
+}
+
+/** Dịch bản gốc của một change nháp khi sửa thẳng. Trả null nếu bỏ hẳn nháp của bộ. */
+function rebaseSeriesChange(
+  c: SeriesChange,
+  prevById: Map<string, MangaSeries>,
+  nextById: Map<string, MangaSeries>,
+  directlyDeleted: Set<string>,
+): SeriesChange | null {
+  const B = c.before;
+  const C = prevById.get(c.id);
+  const A = nextById.get(c.id);
+
+  // a) bộ tạo trong nháp
+  if (B === null) {
+    if (A === undefined) return null; // xóa thẳng → bỏ nháp
+    return { id: c.id, before: null, after: A, indexBefore: null };
+  }
+
+  // A không còn (sửa thẳng làm bộ biến mất)
+  if (A === undefined) {
+    if (C === undefined) return c; // c) đã bị xóa trong nháp: giữ nguyên
+    return null; // b) bị xóa thẳng: bỏ nháp
+  }
+
+  // nháp đã xóa rồi thêm lại thẳng (C không, A có): giữ before = B, after = A
+  if (C === undefined) {
+    return { id: c.id, before: B, after: A, indexBefore: c.indexBefore };
+  }
+
+  // C có, A có: tính B'
+  const Bprime = rebaseSeriesBefore(B, C, A, directlyDeleted);
+  // h) hết mục nháp (không phải created/deleted) → bỏ change
+  if (!hasDraftItems(Bprime, A)) return null;
+  return { id: c.id, before: Bprime, after: A, indexBefore: c.indexBefore };
+}
+
+/** Dịch bản gốc (before) của một bộ khi sửa thẳng trong lúc tạm tắt nháp. */
+function rebaseSeriesBefore(
+  B: MangaSeries,
+  C: MangaSeries,
+  A: MangaSeries,
+  directlyDeleted: Set<string>,
+): MangaSeries {
+  const base: MangaSeries = {
+    ...B,
+    name: A.name !== C.name ? A.name : B.name,
+    tags: tagsDiffer(A.tags, C.tags) ? A.tags : B.tags,
+    totalChapters: A.totalChapters !== C.totalChapters ? A.totalChapters : B.totalChapters,
+    parentId: (A.parentId ?? null) !== (C.parentId ?? null) ? A.parentId : B.parentId,
+    isGroup: (A.isGroup === true) !== (C.isGroup === true) ? A.isGroup : B.isGroup,
+  };
+
+  const totalChanged = A.totalChapters !== C.totalChapters;
+  base.chapters = rebaseChapters(B.chapters ?? [], C.chapters ?? [], A.chapters ?? [], totalChanged, A.totalChapters);
+  base.specialChapters = rebaseSpecialChapters(
+    B.specialChapters ?? [],
+    C.specialChapters ?? [],
+    A.specialChapters ?? [],
+  );
+
+  // e) parentId trỏ tới bộ bị xóa thẳng trong thao tác này → null
+  if (base.parentId != null && directlyDeleted.has(base.parentId)) base.parentId = null;
+
+  // Ảnh + groupTag lấy theo A.
+  return withImages(base, A);
+}
+
+/**
+ * Dịch bản gốc của mọi nháp đang có để một thao tác sửa thẳng (khi tạm tắt nháp) không bị
+ * "Xóa nháp" cuốn mất. Hàm thuần: không mutate prevList/nextList/ops.
+ */
+export function rebaseDraftOps(
+  prevList: MangaSeries[],
+  nextList: MangaSeries[],
+  ops: PendingOp[],
+): PendingOp[] {
+  const deferred = ops.filter((op) => op.historyMode === 'deferred');
+  if (deferred.length === 0) return ops;
+
+  const prevById = new Map(prevList.map((s) => [s.id, s] as const));
+  const nextById = new Map(nextList.map((s) => [s.id, s] as const));
+  const directlyDeleted = new Set<string>();
+  for (const s of prevList) if (!nextById.has(s.id)) directlyDeleted.add(s.id);
+
+  const result: PendingOp[] = [];
+  for (const op of ops) {
+    if (op.historyMode !== 'deferred') {
+      result.push(op);
+      continue;
+    }
+    const changes: SeriesChange[] = [];
+    for (const c of op.changes) {
+      const rebased = rebaseSeriesChange(c, prevById, nextById, directlyDeleted);
+      if (rebased) changes.push(rebased);
+    }
+    if (changes.length > 0) result.push({ ...op, changes });
+  }
+  return result;
+}
+
 // ---------- 4. Hoàn nguyên ----------
 
 /** Danh sách "trước nháp": áp ngược toàn bộ nháp rồi GIỮ ảnh hiện tại. */
@@ -910,7 +1172,7 @@ function revertSeriesSet(
   const revertedNet = netChanges([
     { id: 'draft-revert', label: '', at: 0, historyMode: 'deferred', changes: revertedChanges },
   ]);
-  const nextList = preserveImages(applyInverseChanges(revertedNet, list), list);
+  const nextList = fixDanglingParentIds(preserveImages(applyInverseChanges(revertedNet, list), list));
   return { list: nextList, ops: resultOps };
 }
 
@@ -952,7 +1214,7 @@ export function revertAll(
   ops: PendingOp[],
 ): { list: MangaSeries[]; ops: PendingOp[] } {
   return {
-    list: baseListOf(list, ops),
+    list: fixDanglingParentIds(baseListOf(list, ops)),
     ops: ops.filter((op) => op.historyMode !== 'deferred'),
   };
 }
@@ -1021,7 +1283,7 @@ function revertPart(
       changes: [affectedChange],
     });
   }
-  return { list: nextList, ops: resultOps };
+  return { list: fixDanglingParentIds(nextList), ops: resultOps };
 }
 
 export function revertChapter(
