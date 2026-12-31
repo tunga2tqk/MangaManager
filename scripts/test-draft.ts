@@ -1674,6 +1674,89 @@ function deferredNet(ops: PendingOp[]): SeriesChange[] {
   const items = listDraftItems([A], rebased);
   assert(items.length === 1 && items[0].kind === 'chapter' && items[0].key === 11, 'rebase: tập 11 còn nháp +1');
 }
+// Tái hiện lỗi thứ tự khóa: bộ 8 tập, gốc tập 1-3 owned, nháp thêm tập 4, sửa thẳng thêm tập 5.
+// Đúng ra chỉ tập 4 còn nháp; lỗi làm tập 1,2,3,5 bị coi là thay đổi.
+{
+  const o = (n: number): Chapter => ({ number: n, status: 'owned', tags: [], count: 1 });
+  const m = (n: number): Chapter => ({ number: n, status: 'missing', tags: [] });
+  const mkChapters = (ownedUpTo: number): Chapter[] =>
+    Array.from({ length: 8 }, (_, i) => (i + 1 <= ownedUpTo ? o(i + 1) : m(i + 1)));
+  const B = makeSeries({ id: 'rb-key', totalChapters: 8, chapters: mkChapters(3) });
+  const C = makeSeries({ id: 'rb-key', totalChapters: 8, chapters: mkChapters(4) });
+  const A = makeSeries({ id: 'rb-key', totalChapters: 8, chapters: mkChapters(5) });
+  const ops = [opBetween('rb-key-op', 'nháp thêm tập 4', [B], [C], 'deferred')];
+  const rebased = rebaseDraftOps([C], [A], ops);
+  const items = listDraftItems([A], rebased);
+  assert(
+    items.length === 1 && items[0].kind === 'chapter' && items[0].key === 4,
+    'rebase: nháp thêm tập 4 + sửa thẳng thêm 5 → chỉ tập 4 có nháp',
+  );
+}
+
+// (a) sửa thẳng tăng số bản của một tập đã có khác → tập đó không có nháp.
+{
+  const o = (n: number, count: number): Chapter => ({ number: n, status: 'owned', tags: [], count });
+  const B = makeSeries({ id: 'rb-a', totalChapters: 2, chapters: [o(1, 1), o(2, 1)] });
+  const C = makeSeries({ id: 'rb-a', totalChapters: 2, chapters: [o(1, 2), o(2, 1)] });
+  const A = makeSeries({ id: 'rb-a', totalChapters: 2, chapters: [o(1, 2), o(2, 2)] });
+  const ops = [opBetween('rb-a-op', 'nháp tăng tập 1', [B], [C], 'deferred')];
+  const rebased = rebaseDraftOps([C], [A], ops);
+  const items = listDraftItems([A], rebased);
+  assert(
+    items.length === 1 && items[0].kind === 'chapter' && items[0].key === 1,
+    'rebase: sửa thẳng tăng số bản tập khác → chỉ tập nháp còn lại (tập 2 không nháp)',
+  );
+}
+
+// (b) tương tự với tập đặc biệt.
+{
+  const sp = (id: string, count: number): SpecialChapter => ({ id, name: id, status: 'owned', tags: [], count });
+  const B = makeSeries({ id: 'rb-b', totalChapters: 0, chapters: [], specialChapters: [sp('sa', 1), sp('sb', 1)] });
+  const C = makeSeries({ id: 'rb-b', totalChapters: 0, chapters: [], specialChapters: [sp('sa', 2), sp('sb', 1)] });
+  const A = makeSeries({ id: 'rb-b', totalChapters: 0, chapters: [], specialChapters: [sp('sa', 2), sp('sb', 2)] });
+  const ops = [opBetween('rb-b-op', 'nháp tăng sp sa', [B], [C], 'deferred')];
+  const rebased = rebaseDraftOps([C], [A], ops);
+  const items = listDraftItems([A], rebased);
+  assert(
+    items.length === 1 && items[0].kind === 'special-chapter' && items[0].key === 'sa',
+    'rebase: sửa thẳng tăng số bản tập đặc biệt khác → chỉ tập đặc biệt nháp còn lại',
+  );
+}
+
+// (c) nháp đã lưu có gốc lệch thứ tự khóa → không bị coi là thay đổi.
+{
+  const chB: Chapter = { number: 1, status: 'owned', count: 1, tags: [] };
+  const chA: Chapter = { number: 1, status: 'owned', tags: [], count: 1 };
+  const spB: SpecialChapter = { id: 'x', name: 'X', status: 'owned', count: 1, tags: [] };
+  const spA: SpecialChapter = { id: 'x', name: 'X', status: 'owned', tags: [], count: 1 };
+  const B = makeSeries({ id: 'rb-c', totalChapters: 1, chapters: [chB], specialChapters: [spB] });
+  const A = makeSeries({ id: 'rb-c', totalChapters: 1, chapters: [chA], specialChapters: [spA] });
+  const change: SeriesChange = { id: 'rb-c', before: B, after: A, indexBefore: 0 };
+  const op = mkOp('rb-c-op', 'nháp lưu', [change], 'deferred');
+  assert(
+    listDraftItems([A], [op]).length === 0,
+    'rebase: nháp lưu gốc lệch thứ tự khóa → không còn bị coi là thay đổi',
+  );
+}
+
+// (d) Xóa nháp: tập nháp về cũ, tập sửa thẳng giữ số mới.
+{
+  const o = (n: number): Chapter => ({ number: n, status: 'owned', tags: [], count: 1 });
+  const m = (n: number): Chapter => ({ number: n, status: 'missing', tags: [] });
+  const mkChapters = (ownedUpTo: number): Chapter[] =>
+    Array.from({ length: 8 }, (_, i) => (i + 1 <= ownedUpTo ? o(i + 1) : m(i + 1)));
+  const B = makeSeries({ id: 'rb-d', totalChapters: 8, chapters: mkChapters(3) });
+  const C = makeSeries({ id: 'rb-d', totalChapters: 8, chapters: mkChapters(4) });
+  const A = makeSeries({ id: 'rb-d', totalChapters: 8, chapters: mkChapters(5) });
+  const ops = [opBetween('rb-d-op', 'nháp thêm tập 4', [B], [C], 'deferred')];
+  const rebased = rebaseDraftOps([C], [A], ops);
+  const reverted = revertAll([A], rebased);
+  const ch4 = reverted.list[0].chapters.find((c) => c.number === 4);
+  const ch5 = reverted.list[0].chapters.find((c) => c.number === 5);
+  assert(ch4?.status === 'missing', 'rebase: Xóa nháp → tập 4 về cũ (missing)');
+  assert(ch5?.status === 'owned' && ch5?.count === 1, 'rebase: Xóa nháp → tập 5 giữ số mới (owned, count 1)');
+}
+
 // bộ tạo trong nháp: giữ before=null, after=A; xóa thẳng thì bỏ nháp.
 {
   const G = makeSeries({ id: 'rb-new', name: 'Nhóm', totalChapters: 0, chapters: [] });

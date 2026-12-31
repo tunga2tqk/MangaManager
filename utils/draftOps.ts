@@ -938,20 +938,24 @@ function missingChapter(number: number): Chapter {
 }
 
 function rebaseChapter(b: Chapter, c: Chapter, a: Chapter): Chapter {
-  const out: Chapter = { number: a.number, ...rebaseStatusCount(b, c, a) };
+  const out: Chapter = { ...a, ...rebaseStatusCount(b, c, a) };
+  if (out.status === 'missing') delete out.count;
   const tags = rebaseTags(b, c, a);
   if (tags !== undefined) out.tags = tags;
+  else delete out.tags;
   return out;
 }
 
 function rebaseSpecial(b: SpecialChapter, c: SpecialChapter, a: SpecialChapter): SpecialChapter {
   const out: SpecialChapter = {
-    id: a.id,
+    ...a,
     name: a.name !== c.name ? a.name : b.name,
     ...rebaseStatusCount(b, c, a),
   };
+  if (out.status === 'missing') delete out.count;
   const tags = rebaseTags(b, c, a);
   if (tags !== undefined) out.tags = tags;
+  else delete out.tags;
   return out;
 }
 

@@ -200,6 +200,21 @@ export function netChangesOfMode(ops: PendingOp[], mode: HistoryMode): SeriesCha
   return netChanges(ops.filter((op) => op.historyMode === mode));
 }
 
+/** So tags theo đúng thứ tự phần tử như cũ; undefined coi như không có. */
+function sameTags(a: string[] | undefined, b: string[] | undefined): boolean {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
+/** So sánh hai tập thường bất kể thứ tự khóa; count thiếu KHÔNG bằng count 1. */
+function sameChapter(a: Chapter, b: Chapter): boolean {
+  return a.status === b.status && a.count === b.count && sameTags(a.tags, b.tags);
+}
+
+/** So sánh hai tập đặc biệt bất kể thứ tự khóa; count thiếu KHÔNG bằng count 1. */
+function sameSpecialChapter(a: SpecialChapter, b: SpecialChapter): boolean {
+  return a.name === b.name && a.status === b.status && a.count === b.count && sameTags(a.tags, b.tags);
+}
+
 /** Các số tập thường bị đổi giữa before/after của một change. */
 export function changedChapterNumbers(change: SeriesChange): Set<number> {
   const beforeMap = new Map<number, Chapter>();
@@ -212,7 +227,7 @@ export function changedChapterNumbers(change: SeriesChange): Set<number> {
   for (const n of all) {
     const b = beforeMap.get(n);
     const a = afterMap.get(n);
-    if (b === undefined || a === undefined || JSON.stringify(b) !== JSON.stringify(a)) {
+    if (b === undefined || a === undefined || !sameChapter(b, a)) {
       numbers.add(n);
     }
   }
@@ -231,7 +246,7 @@ export function changedSpecialChapterIds(change: SeriesChange): Set<string> {
   for (const id of all) {
     const b = beforeMap.get(id);
     const a = afterMap.get(id);
-    if (b === undefined || a === undefined || JSON.stringify(b) !== JSON.stringify(a)) {
+    if (b === undefined || a === undefined || !sameSpecialChapter(b, a)) {
       ids.add(id);
     }
   }
