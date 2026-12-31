@@ -710,8 +710,8 @@ export function useMangaData() {
   }, []);
 
   const resetToSeed = useCallback((): boolean => {
-    // Chế độ nháp: chặn đặt lại dữ liệu mẫu (không đổi dữ liệu).
-    if (draftModeRef.current) return false;
+    // Đang có nháp (bật hoặc tạm tắt): chặn đặt lại dữ liệu mẫu (không đổi dữ liệu).
+    if (draftModeRef.current || draftPausedRef.current) return false;
     commitSeriesList(normalizeSeriesList([buildHexmanSeries(), ...INITIAL_SERIES]));
     setChangeHistory([]);
     setAttributeGroups(INITIAL_ATTRIBUTE_GROUPS);

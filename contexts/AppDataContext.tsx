@@ -97,6 +97,8 @@ interface AppDataContextValue {
   requestCreateSeries: () => void;
   draftRequestCount: number;
   requestDraftToggle: () => void;
+  draftPanelRequestCount: number;
+  requestDraftPanel: () => void;
   backupEndpoint: string;
   setBackupEndpoint: React.Dispatch<React.SetStateAction<string>>;
   lastBackupDate: string | null;
@@ -282,6 +284,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const requestCreateSeries = useCallback(() => setCreateRequestCount((c) => c + 1), []);
   const [draftRequestCount, setDraftRequestCount] = useState(0);
   const requestDraftToggle = useCallback(() => setDraftRequestCount((c) => c + 1), []);
+  const [draftPanelRequestCount, setDraftPanelRequestCount] = useState(0);
+  const requestDraftPanel = useCallback(() => setDraftPanelRequestCount((c) => c + 1), []);
 
   useEffect(() => {
     (async () => {
@@ -570,9 +574,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   }, [dataLoaded, backupEndpoint, lastBackupDate]);
 
   const restoreFromGoogleSheets = async () => {
-    // Chế độ nháp: chặn khôi phục từ Google Sheets (không đổi dữ liệu).
-    if (draftMode) {
-      Alert.alert('Chế độ Nháp đang bật', 'Hãy tắt chế độ Nháp (Áp dụng hoặc Xóa nháp) trước.');
+    // Đang có nháp (bật hoặc tạm tắt): chặn khôi phục từ Google Sheets (không đổi dữ liệu).
+    if (draftMode || draftPaused) {
+      Alert.alert('Đang có nháp', 'Hãy nhấn giữ tab Nháp để Áp dụng hoặc Xóa nháp trước.');
       return;
     }
     const endpoint = backupEndpoint.trim();
@@ -773,6 +777,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     requestCreateSeries,
     draftRequestCount,
     requestDraftToggle,
+    draftPanelRequestCount,
+    requestDraftPanel,
     backupEndpoint,
     setBackupEndpoint,
     lastBackupDate,
