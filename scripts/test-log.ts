@@ -243,6 +243,24 @@ const j2 = journalPush(j1, createPendingOp('b', [], { id: 'b' }));
 const cleared = journalClear(j2);
 assert(cleared.ops.length === 0 && cleared.truncated === false, 'journal: clear');
 
+// journalPush giữ op deferred khi vượt cap (không bao giờ bỏ op deferred, kể cả ca toàn deferred)
+const jd1 = journalPush(
+  { ops: [createPendingOp('def-1', [], { id: 'd1', historyMode: 'deferred' })], truncated: false },
+  createPendingOp('def-2', [], { id: 'd2', historyMode: 'deferred' }),
+  1,
+);
+assert(jd1.ops.length === 2 && jd1.truncated === false, 'journal: cap 1 toàn deferred => giữ cả 2, truncated false');
+
+const jd2 = journalPush(
+  { ops: [createPendingOp('now-1', [], { id: 'n1', historyMode: 'now' }), createPendingOp('def-1', [], { id: 'd1', historyMode: 'deferred' })], truncated: false },
+  createPendingOp('now-2', [], { id: 'n2', historyMode: 'now' }),
+  2,
+);
+assert(
+  jd2.ops.length === 2 && jd2.ops[0].id === 'd1' && jd2.ops[1].id === 'n2' && jd2.truncated === true,
+  'journal: vượt cap bỏ op now cũ nhất, giữ op deferred',
+);
+
 // ---------- g. formatOneChange / formatChangeList ----------
 assert(formatChangeList([]).length === 0, 'format: danh sách rỗng => []');
 
@@ -297,6 +315,10 @@ assert(resolveHistoryMode('now', [opNow]) === 'now', 'resolveHistoryMode: now kh
 assert(resolveHistoryMode('now', []) === 'now', 'resolveHistoryMode: now + rỗng => now');
 assert(resolveHistoryMode('none', [opDeferred]) === 'none', 'resolveHistoryMode: none luôn none');
 assert(resolveHistoryMode('deferred', [opNow]) === 'deferred', 'resolveHistoryMode: deferred luôn deferred');
+assert(resolveHistoryMode('now', [opDeferred], true) === 'now', 'resolveHistoryMode paused: now + có deferred => now (không ép deferred)');
+assert(resolveHistoryMode('now', [opNow], true) === 'now', 'resolveHistoryMode paused: now + không deferred => now');
+assert(resolveHistoryMode('none', [opDeferred], true) === 'none', 'resolveHistoryMode paused: none luôn none');
+assert(resolveHistoryMode('deferred', [opNow], true) === 'deferred', 'resolveHistoryMode paused: deferred luôn deferred');
 
 // ---------- i. netChangesOfMode ----------
 const nmDefSeries = makeSeries({ id: 'nm-def', name: 'Trước' });

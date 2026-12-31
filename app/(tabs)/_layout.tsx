@@ -12,7 +12,7 @@ export const unstable_settings = {
 };
 
 export default function TabLayout() {
-  const { requestCreateSeries, requestDraftToggle, draftMode, countDraft, draftGroups } = useAppData();
+  const { requestCreateSeries, requestDraftToggle, requestDraftPanel, draftMode, draftPaused, countDraft, draftGroups } = useAppData();
 
   return (
     <Tabs
@@ -42,15 +42,17 @@ export default function TabLayout() {
       <Tabs.Screen
         name="draft"
         options={{
-          title: draftMode ? `Nháp (${countDraft})` : 'Nháp',
+          title: draftMode || draftPaused ? `Nháp (${countDraft})` : 'Nháp',
           tabBarAccessibilityLabel: 'Nháp',
           ...(draftMode
             ? { tabBarInactiveTintColor: '#b45309', tabBarItemStyle: { backgroundColor: '#fef3c7' } }
-            : {}),
+            : draftPaused
+              ? { tabBarInactiveTintColor: '#b45309', tabBarItemStyle: { borderColor: PENDING_GOLD, borderWidth: 1 } }
+              : {}),
           tabBarIcon: ({ color }) => (
             <View>
-              <Ionicons name="create-outline" size={24} color={draftMode ? '#b45309' : (color as string)} />
-              {draftMode && draftGroups.mode === 'groups' ? (
+              <Ionicons name="create-outline" size={24} color={draftMode || draftPaused ? '#b45309' : (color as string)} />
+              {(draftMode || draftPaused) && draftGroups.mode === 'groups' ? (
                 <View
                   style={{
                     position: 'absolute',
@@ -71,6 +73,10 @@ export default function TabLayout() {
             e.preventDefault();
             navigation.navigate('index');
             requestDraftToggle();
+          },
+          tabLongPress: () => {
+            navigation.navigate('index');
+            requestDraftPanel();
           },
         })}
       />

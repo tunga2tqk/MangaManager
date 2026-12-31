@@ -104,6 +104,7 @@ export default function SettingsScreen() {
     hasSavedExportDir,
     resetToSeed,
     draftMode,
+    draftPaused,
   } = useAppData();
 
   const router = useRouter();
@@ -162,8 +163,8 @@ export default function SettingsScreen() {
     skipped: SkippedImportItem[] = [],
     generatedIds?: Set<string>,
   ) => {
-    if (draftMode) {
-      Alert.alert('Chế độ Nháp đang bật', 'Hãy tắt chế độ Nháp (Áp dụng hoặc Xóa nháp) trước.');
+    if (draftMode || draftPaused) {
+      Alert.alert('Đang có nháp', 'Hãy nhấn giữ tab Nháp để Áp dụng hoặc Xóa nháp trước.');
       return;
     }
     Alert.alert(
@@ -497,8 +498,8 @@ export default function SettingsScreen() {
   };
 
   const handleResetToSeed = () => {
-    if (draftMode) {
-      Alert.alert('Chế độ Nháp đang bật', 'Hãy tắt chế độ Nháp (Áp dụng hoặc Xóa nháp) trước.');
+    if (draftMode || draftPaused) {
+      Alert.alert('Đang có nháp', 'Hãy nhấn giữ tab Nháp để Áp dụng hoặc Xóa nháp trước.');
       return;
     }
     Alert.alert(

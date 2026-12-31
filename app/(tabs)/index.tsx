@@ -96,14 +96,15 @@ export default function HomeScreen() {
     flushNow,
     draftMode,
     countDraft,
+    pauseDraft,
     setDraftModeOn,
     exitDraftApply,
     exitDraftDiscard,
-    exitDraftIfEmpty,
     seriesSize,
     chapterSize,
     createRequestCount,
     draftRequestCount,
+    draftPanelRequestCount,
   } = useAppData();
 
   const [screen, setScreen] = useState<Screen>('main');
@@ -118,6 +119,7 @@ export default function HomeScreen() {
   const exitLockRef = useRef(false);
   const handledCreateRef = useRef(createRequestCount);
   const handledDraftToggleRef = useRef(draftRequestCount);
+  const handledDraftPanelRef = useRef(draftPanelRequestCount);
   const handleToggleDraftRef = useRef<(() => void) | null>(null);
   const lastChipTapRef = useRef<{ tag: string; time: number }>({ tag: '', time: 0 });
   const [exitRequested, setExitRequested] = useState(false);
@@ -545,21 +547,17 @@ export default function HomeScreen() {
     setExitRequested(true);
   }, []);
 
-  // Bật/tắt nút Nháp (đặc tả 1): bật → draftMode; tắt khi nháp rỗng → tắt luôn;
-  // tắt khi còn nháp → MỞ TRANG NHÁP.
+  // Bấm tab Nháp: đang bật → tạm tắt (pauseDraft tự tắt hẳn nếu hết nháp);
+  // tắt hẳn hoặc tạm tắt → bật lại (giữ nhóm).
   const handleToggleDraft = useCallback(() => {
-    if (!draftMode) {
-      setDraftModeOn();
+    if (draftMode) {
+      pauseDraft();
       return;
     }
-    if (countDraft === 0) {
-      exitDraftIfEmpty();
-      return;
-    }
-    setShowDraftPanel(true);
-  }, [draftMode, countDraft, setDraftModeOn, exitDraftIfEmpty]);
+    setDraftModeOn();
+  }, [draftMode, pauseDraft, setDraftModeOn]);
 
-  // Cập nhật tham chiếu handleToggleDraft mới nhất (draftMode/countDraft thay đổi) cho effect bên dưới.
+  // Cập nhật tham chiếu handleToggleDraft mới nhất (draftMode thay đổi) cho effect bên dưới.
   handleToggleDraftRef.current = handleToggleDraft;
 
   // Phản hồi yêu cầu bật/tắt Nháp từ nút Nháp trên thanh tab (route giả "draft").
@@ -569,6 +567,14 @@ export default function HomeScreen() {
     setReturnToDraft(false);
     handleToggleDraftRef.current?.();
   }, [draftRequestCount]);
+
+  // Phản hồi yêu cầu mở bảng Nháp (nhấn giữ tab Nháp).
+  useEffect(() => {
+    if (draftPanelRequestCount === handledDraftPanelRef.current) return;
+    handledDraftPanelRef.current = draftPanelRequestCount;
+    setReturnToDraft(false);
+    if (countDraft > 0) setShowDraftPanel(true);
+  }, [draftPanelRequestCount, countDraft]);
 
   // Hộp thoại Back khi đang có nháp (đặc tả 5). Chạm ra ngoài = ở lại app.
   const showExitDraftDialog = useCallback(() => {

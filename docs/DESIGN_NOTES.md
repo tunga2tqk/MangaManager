@@ -43,9 +43,19 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   (đóng panel, không gọi hàm).
 - Bất biến: `draftMode` tắt ⇒ không còn op `deferred` và không còn nhóm nháp
   (useMangaData.ts:408-420; nhóm reset về `EMPTY_DRAFT_GROUPS`).
-- Export JSON KHÔNG chứa nháp (utils/exportOps.ts:7-24, chỉ `seriesList` + `attributeGroups`).
-  Sao lưu Sheets KHÔNG chứa nháp: payload gửi gồm `seriesList/history/attributeGroups/user`,
-  không có `draft` (contexts/AppDataContext.tsx:505-521).
+- Tạm tắt nháp (`draftPaused`): bấm tab Nháp khi đang bật → `pauseDraft`
+  (useMangaData.ts:472-492) tắt `draftMode`, bật `draftPaused`, giữ nguyên nháp + nhóm
+  (hết mục nháp thì tắt hẳn). Khi tạm tắt, thao tác mới ghi thẳng: `record` dịch bản gốc nháp
+  qua `rebaseDraftOps` (draftOps.ts:1116-1150) rồi mới ghi op mới (useMangaData.ts:318).
+  Bấm tab lần nữa → `setDraftModeOn` bật lại GIỮ nhóm (useMangaData.ts:411-419).
+  Còn nháp (bật hoặc tạm tắt) thì chặn Import/Khôi phục mẫu/Khôi phục Sheets (Alert "Đang có nháp").
+  Back khi tạm tắt KHÔNG hỏi thoát nháp (index.tsx:611 chỉ xét `draftMode`).
+- Export JSON và Sao lưu Sheets KHÔNG mang metadata nháp (không có `draftMode/draftGroups/draftItems`):
+  Export chỉ `seriesList` + `attributeGroups` (utils/exportOps.ts:7-24); payload Sheets gồm
+  `seriesList/history/attributeGroups/user`, không có `draft` (contexts/AppDataContext.tsx:516-529).
+  Nhưng `seriesList` xuất/sao lưu chính là dữ liệu HIỆN TẠI (mô hình A áp ngay) nên SỐ LIỆU gồm cả
+  phần nháp CHƯA áp dụng (contexts/AppDataContext.tsx:379 dùng `seriesList`, :518 dùng
+  `seriesList.map(seriesWithoutImages)`).
 - `utils/draftOps.ts` (hàm thuần; test ở scripts/test-draft.ts): `MAX_DRAFT_GROUPS = 5`
   (:33); `DraftGroupsState` = `{ mode:'none'|'groups', groups, seriesToGroup }`
   (:41-45), `seriesToGroup` là nguồn chân lý duy nhất (comment :44). `revertSeries` hoàn
@@ -102,7 +112,8 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
 - Nút Nháp nay nằm trên thanh tab (thứ tự Thêm bộ, Nháp, Trang chủ, Lịch sử, Cài đặt) qua route giả
   `app/(tabs)/draft.tsx`; bấm tab Nháp thì `_layout.tsx` chặn điều hướng (`e.preventDefault()`), chuyển về
   `index` rồi gọi `requestDraftToggle()` — index.tsx nhận `draftRequestCount` và gọi lại `handleToggleDraft`
-  mới nhất (qua ref). Bảng Nháp vẫn là Modal nên mở được trên màn chi tiết (DraftPanel.tsx:343).
+  mới nhất (qua ref). NHẤN GIỮ tab Nháp thì listener `tabLongPress` (_layout.tsx) gọi `requestDraftPanel()`
+  để mở bảng Nháp (còn nháp mới mở). Bảng Nháp vẫn là Modal nên mở được trên màn chi tiết (DraftPanel.tsx:343).
 
 
 ## 4. Cỡ hiển thị
@@ -193,6 +204,14 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   Nút "+ Thêm tập đặc biệt" chỉ còn icon (size 20, minWidth/minHeight 44). Cửa sổ số tập thêm `quantityModalContent`
   paddingBottom 56. Hàng tag đang lọc một hàng cuộn ngang + nút xóa hết (>=44x44); chạm đúp chip tag (≤300ms) bỏ
   riêng tag đó. Thêm effect dọn màn chi tiết khi bộ đang xem bị mất (vd "Xóa nháp").
+- (q) 2026-12-29 (Việc 18b Lát 3+4): thêm trạng thái TẠM TẮT nháp (`draftPaused`). Bấm tab Nháp khi đang bật
+  → `pauseDraft()` tạm tắt (giữ nháp/nhóm, hết mục nháp thì tắt hẳn); bấm khi tắt/tạm tắt → `setDraftModeOn()`
+  bật lại giữ nhóm (app/(tabs)/index.tsx `handleToggleDraft`). NHẤN GIỮ tab Nháp → mở bảng Nháp (listener
+  `tabLongPress` ở app/(tabs)/_layout.tsx → `requestDraftPanel`), còn nháp mới mở. Khi tạm tắt: sửa thẳng ghi
+  vào dữ liệu thật, bản gốc nháp được dịch qua `rebaseDraftOps` (dịch bản gốc, số chốt không âm, số đang thấy
+  giữ đúng số vừa nhập). Còn nháp (bật hoặc tạm tắt) thì chặn Import/Khôi phục mẫu/Khôi phục Sheets bằng Alert
+  chung "Đang có nháp". Back giữ nguyên: khi tạm tắt KHÔNG hỏi thoát nháp (chỉ hỏi khi `draftMode` bật).
+  Export/Sheets không mang metadata nháp nhưng số liệu seriesList gồm cả phần chưa áp dụng.
 
 
 
