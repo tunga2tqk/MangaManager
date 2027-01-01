@@ -22,6 +22,7 @@ import type { DraftItem, DraftGroupsState } from '@/utils/draftOps';
 import { makeBackupFileName } from '@/utils/exportFileName';
 import { buildExportJsonContent } from '@/utils/exportOps';
 import { classifySheetsResponse, interpretBackupResponse, isRestorePayloadOk } from '@/utils/sheetsResponse';
+import { parseAppSettings, serializeAppSettings } from '@/utils/settingsOps';
 import { clampLevel, DEFAULT_LEVEL } from '@/utils/sizeOps';
 
 const BACKUP_SETTINGS_FILE =
@@ -93,6 +94,10 @@ interface AppDataContextValue {
   chapterSize: number;
   handleSeriesSizeChange: (value: number) => void;
   handleChapterSizeChange: (value: number) => void;
+  searchShowSpecial: boolean;
+  searchShowSeries: boolean;
+  toggleSearchShowSpecial: () => void;
+  toggleSearchShowSeries: () => void;
   createRequestCount: number;
   requestCreateSeries: () => void;
   draftRequestCount: number;
@@ -274,6 +279,12 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const [chapterSize, setChapterSize] = useState(DEFAULT_LEVEL);
   const seriesSizeRef = useRef(DEFAULT_LEVEL);
   const chapterSizeRef = useRef(DEFAULT_LEVEL);
+  const [searchShowSpecial, setSearchShowSpecial] = useState(true);
+  const [searchShowSeries, setSearchShowSeries] = useState(true);
+  const searchShowSpecialRef = useRef(true);
+  const searchShowSeriesRef = useRef(true);
+  // Chuỗi ghi settings tuần tự: mỗi lần ghi chờ lần trước xong, không bao giờ ghi song song.
+  const writeChainRef = useRef<Promise<void>>(Promise.resolve());
   const [backupEndpoint, setBackupEndpoint] = useState(DEFAULT_BACKUP_ENDPOINT);
   const [lastBackupDate, setLastBackupDate] = useState<string | null>(null);
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
@@ -297,15 +308,16 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         setBackupEndpoint(backupSettings?.endpoint ?? DEFAULT_BACKUP_ENDPOINT);
         setLastBackupDate(backupSettings?.lastBackupDate ?? null);
 
-        const appSettings = await loadDataFromFile<{ seriesSize?: number; chapterSize?: number }>(
-          SETTINGS_FILE,
-        );
-        const loadedSeriesSize = clampLevel(appSettings?.seriesSize ?? DEFAULT_LEVEL);
-        const loadedChapterSize = clampLevel(appSettings?.chapterSize ?? DEFAULT_LEVEL);
-        seriesSizeRef.current = loadedSeriesSize;
-        chapterSizeRef.current = loadedChapterSize;
-        setSeriesSize(loadedSeriesSize);
-        setChapterSize(loadedChapterSize);
+        const appSettings = await loadDataFromFile<unknown>(SETTINGS_FILE);
+        const parsed = parseAppSettings(appSettings);
+        seriesSizeRef.current = parsed.seriesSize;
+        chapterSizeRef.current = parsed.chapterSize;
+        searchShowSpecialRef.current = parsed.searchShowSpecial;
+        searchShowSeriesRef.current = parsed.searchShowSeries;
+        setSeriesSize(parsed.seriesSize);
+        setChapterSize(parsed.chapterSize);
+        setSearchShowSpecial(parsed.searchShowSpecial);
+        setSearchShowSeries(parsed.searchShowSeries);
 
         const storedExportDir = await AsyncStorage.getItem(EXPORT_DIR_URI_KEY).catch(() => null);
         setHasSavedExportDir(!!storedExportDir);
@@ -322,25 +334,49 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const saveSizeSettings = async (series: number, chapter: number) => {
-    await FileSystem.writeAsStringAsync(
-      SETTINGS_FILE,
-      JSON.stringify({ seriesSize: series, chapterSize: chapter }),
-    );
+  const saveSettings = () => {
+    const run = async () => {
+      await FileSystem.writeAsStringAsync(
+        SETTINGS_FILE,
+        JSON.stringify(
+          serializeAppSettings({
+            seriesSize: seriesSizeRef.current,
+            chapterSize: chapterSizeRef.current,
+            searchShowSpecial: searchShowSpecialRef.current,
+            searchShowSeries: searchShowSeriesRef.current,
+          }),
+        ),
+      );
+    };
+    // Xếp chuỗi để không bao giờ ghi song song; một lần lỗi không làm kẹt chuỗi,
+    // và luôn bắt lỗi để không có unhandled rejection.
+    writeChainRef.current = writeChainRef.current.then(run, run).catch(() => {});
   };
 
   const handleSeriesSizeChange = (value: number) => {
     const clamped = clampLevel(value);
     seriesSizeRef.current = clamped;
     setSeriesSize(clamped);
-    saveSizeSettings(clamped, chapterSizeRef.current);
+    saveSettings();
   };
 
   const handleChapterSizeChange = (value: number) => {
     const clamped = clampLevel(value);
     chapterSizeRef.current = clamped;
     setChapterSize(clamped);
-    saveSizeSettings(seriesSizeRef.current, clamped);
+    saveSettings();
+  };
+
+  const toggleSearchShowSpecial = () => {
+    searchShowSpecialRef.current = !searchShowSpecialRef.current;
+    setSearchShowSpecial(searchShowSpecialRef.current);
+    saveSettings();
+  };
+
+  const toggleSearchShowSeries = () => {
+    searchShowSeriesRef.current = !searchShowSeriesRef.current;
+    setSearchShowSeries(searchShowSeriesRef.current);
+    saveSettings();
   };
 
   const seriesWithoutImages = (series: MangaSeries) => {
@@ -773,6 +809,10 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     chapterSize,
     handleSeriesSizeChange,
     handleChapterSizeChange,
+    searchShowSpecial,
+    searchShowSeries,
+    toggleSearchShowSpecial,
+    toggleSearchShowSeries,
     createRequestCount,
     requestCreateSeries,
     draftRequestCount,

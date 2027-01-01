@@ -15,7 +15,7 @@ import {
 import { useAppData } from '@/contexts/AppDataContext';
 import type { AttributeGroup, Chapter, ChapterStatus, GroupTag, MangaSeries } from '@/types';
 import { tagsMatch } from '@/utils/tags';
-import { removeSpecialChapter, toggleChapterStatus, toggleSpecialChapterStatus } from '@/utils/chapterOps';
+import { removeSpecialChapter, setChapterCount, setSpecialChapterCount, toggleChapterStatus, toggleSpecialChapterStatus } from '@/utils/chapterOps';
 import { buildChaptersForTotal, countOwnedChaptersDropped, parseTotalInput } from '@/utils/seriesTotal';
 import { filterByChapterFilter } from '@/utils/chapterFilterOps';
 import { capMatches, findChapterMatches, normalizeQueryText, parseSearchQuery, REGULAR_SEARCH_CAP } from '@/utils/searchOps';
@@ -157,6 +157,7 @@ export default function HomeScreen() {
   const [quantityTargetType, setQuantityTargetType] = useState<'regular' | 'special'>('regular');
   const [quantitySpecialId, setQuantitySpecialId] = useState<string | null>(null);
   const [quantityValue, setQuantityValue] = useState(0);
+  const [quantitySeriesId, setQuantitySeriesId] = useState<string | null>(null);
 
   const [formGroupValues, setFormGroupValues] = useState<{ [groupId: string]: string }>({});
   const [openGroupDropdownId, setOpenGroupDropdownId] = useState<string | null>(null);
@@ -1251,6 +1252,7 @@ export default function HomeScreen() {
     if (!series) return;
     const chapter = series.chapters.find((ch) => ch.number === chapterNumber);
     const currentCount = chapter?.status === 'owned' ? chapter.count || 1 : 0;
+    setQuantitySeriesId(selectedId);
     setQuantityTargetType('regular');
     setQuantityChapterNumber(chapterNumber);
     setQuantitySpecialId(null);
@@ -1258,82 +1260,72 @@ export default function HomeScreen() {
     setShowQuantityModal(true);
   }, [selectedId, getSeriesList]);
 
-  // Mở modal điều chỉnh số lượng tập đặc biệt
-  const handleOpenQuantityModalForSpecial = (specialChapterId: string) => {
-    if (!selectedId || !selectedSeries) return;
-    const chapter = (selectedSeries.specialChapters || []).find((ch) => ch.id === specialChapterId);
+  // Mở modal điều chỉnh số lượng tập đặc biệt (đọc dữ liệu mới nhất từ getSeriesList).
+  const openQuantityModalForSpecial = useCallback((seriesId: string, specialChapterId: string) => {
+    const series = getSeriesList().find((s) => s.id === seriesId);
+    if (!series) return; // không thấy bộ thì no-op
+    const chapter = (series.specialChapters || []).find((ch) => ch.id === specialChapterId);
     const currentCount = chapter?.status === 'owned' ? chapter.count || 1 : 0;
+    setQuantitySeriesId(seriesId);
     setQuantityTargetType('special');
     setQuantityChapterNumber(null);
     setQuantitySpecialId(specialChapterId);
     setQuantityValue(Math.max(0, Math.min(99, currentCount)));
     setShowQuantityModal(true);
-  };
+  }, [getSeriesList]);
+
+  // Chỉ mở modal cho tập đặc biệt từ màn chi tiết hiện tại.
+  const handleOpenQuantityModalForSpecial = useCallback((specialChapterId: string) => {
+    if (!selectedId) return;
+    openQuantityModalForSpecial(selectedId, specialChapterId);
+  }, [selectedId, openQuantityModalForSpecial]);
 
   // Tiêu đề modal: tên bộ truyện + gạch ngang + "tập" + số tập
   const getModalTitleText = () => {
-    if (!selectedSeries) return '';
+    const series = quantitySeriesId ? seriesList.find((s) => s.id === quantitySeriesId) ?? null : null;
+    if (!series) return '';
     let chapterIdentifier = '';
     if (quantityTargetType === 'regular' && quantityChapterNumber !== null) {
       chapterIdentifier = `tập ${quantityChapterNumber}`;
     } else if (quantityTargetType === 'special' && quantitySpecialId !== null) {
-      const sp = (selectedSeries.specialChapters || []).find((c) => c.id === quantitySpecialId);
+      const sp = (series.specialChapters || []).find((c) => c.id === quantitySpecialId);
       chapterIdentifier = `tập ${sp?.name || ''}`;
     }
-    return `${selectedSeries.name} - ${chapterIdentifier}`;
+    return `${series.name} - ${chapterIdentifier}`;
   };
 
   // Xác nhận thay đổi số lượng từ modal
   const handleConfirmQuantityModal = () => {
-    if (!selectedId || !selectedSeries) return;
+    if (!quantitySeriesId) return;
     const newCount = Math.max(0, Math.min(99, quantityValue));
 
     const cur: MangaSeries[] = getSeriesList();
+    const series = cur.find((s) => s.id === quantitySeriesId);
+    if (!series) return;
+
     let nextList: MangaSeries[] | null = null;
     let label = '';
     let action = '';
     let detail = '';
 
     if (quantityTargetType === 'regular' && quantityChapterNumber !== null) {
-      nextList = cur.map((series) => {
-        if (series.id !== selectedId) return series;
-        return {
-          ...series,
-          chapters: series.chapters.map((ch) =>
-            ch.number === quantityChapterNumber
-              ? {
-                  ...ch,
-                  status: newCount > 0 ? 'owned' : 'missing',
-                  count: newCount > 0 ? newCount : undefined,
-                }
-              : ch,
-          ),
-        };
-      });
-      label = 'Đổi số lượng tập';
-      action = 'Updated chapter quantity';
-      detail = `Đổi số lượng tập ${quantityChapterNumber} thành ${newCount}`;
+      const updated = setChapterCount(series, quantityChapterNumber, newCount);
+      if (updated) {
+        nextList = cur.map((s) => (s.id === quantitySeriesId ? updated : s));
+        label = 'Đổi số lượng tập';
+        action = 'Updated chapter quantity';
+        detail = `Đổi số lượng tập ${quantityChapterNumber} thành ${newCount}`;
+      }
     } else if (quantityTargetType === 'special' && quantitySpecialId !== null) {
-      const sp = (selectedSeries.specialChapters || []).find((c) => c.id === quantitySpecialId);
+      const sp = (series.specialChapters || []).find((c) => c.id === quantitySpecialId);
       const spName = sp?.name || 'tập đặc biệt';
-      nextList = cur.map((series) => {
-        if (series.id !== selectedId) return series;
-        return {
-          ...series,
-          specialChapters: (series.specialChapters || []).map((ch) =>
-            ch.id === quantitySpecialId
-              ? {
-                  ...ch,
-                  status: newCount > 0 ? 'owned' : 'missing',
-                  count: newCount > 0 ? newCount : undefined,
-                }
-              : ch,
-          ),
-        };
-      });
-      label = 'Đổi số lượng tập đặc biệt';
-      action = 'Updated special chapter quantity';
-      detail = `Đổi số lượng ${spName} thành ${newCount}`;
+      const updated = setSpecialChapterCount(series, quantitySpecialId, newCount);
+      if (updated) {
+        nextList = cur.map((s) => (s.id === quantitySeriesId ? updated : s));
+        label = 'Đổi số lượng tập đặc biệt';
+        action = 'Updated special chapter quantity';
+        detail = `Đổi số lượng ${spName} thành ${newCount}`;
+      }
     }
 
     if (nextList) {
@@ -1341,13 +1333,14 @@ export default function HomeScreen() {
         history: true,
         historyAction: action,
         detail,
-        historySeries: selectedSeries ?? undefined,
+        historySeries: series,
       });
     }
 
     setShowQuantityModal(false);
     setQuantityChapterNumber(null);
     setQuantitySpecialId(null);
+    setQuantitySeriesId(null);
   };
 
   const handleToggleChapter = (chapterNumber: number) => {
@@ -1513,29 +1506,31 @@ export default function HomeScreen() {
   };
 
   const handleDeleteSpecialChapter = (specialChapterId: string) => {
-    if (!selectedId) return;
+    if (!quantitySeriesId) return;
     const cur: MangaSeries[] = getSeriesList();
-    const target = cur.find((s) => s.id === selectedId);
+    const target = cur.find((s) => s.id === quantitySeriesId);
     if (!target) return;
     const removed = removeSpecialChapter(target, specialChapterId);
     if (removed === target) return; // không tìm thấy tập đặc biệt => no-op
-    const nextList: MangaSeries[] = cur.map((series) => (series.id === selectedId ? removed : series));
+    const nextList: MangaSeries[] = cur.map((series) => (series.id === quantitySeriesId ? removed : series));
     record('Xóa tập đặc biệt', nextList, {
       history: true,
       historyAction: 'Deleted special chapter',
       detail: 'Xóa tập đặc biệt',
-      historySeries: selectedSeries ?? undefined,
+      historySeries: target,
     });
   };
 
   // Nút "Xóa tập này" trong hộp số lượng tập đặc biệt: xác nhận rồi xóa qua đúng kênh record.
   const handleRequestDeleteSpecialChapter = () => {
-    if (!selectedId || !selectedSeries || quantityTargetType !== 'special' || quantitySpecialId === null) return;
-    const sp = (selectedSeries.specialChapters || []).find((c) => c.id === quantitySpecialId);
+    if (!quantitySeriesId || quantityTargetType !== 'special' || quantitySpecialId === null) return;
+    const series = seriesList.find((s) => s.id === quantitySeriesId) ?? null;
+    if (!series) return;
+    const sp = (series.specialChapters || []).find((c) => c.id === quantitySpecialId);
     const spName = sp?.name || 'tập đặc biệt';
     Alert.alert(
       'Xác nhận xóa',
-      `Xóa tập đặc biệt "${spName}" khỏi bộ "${selectedSeries.name}"?`,
+      `Xóa tập đặc biệt "${spName}" khỏi bộ "${series.name}"?`,
       [
         { text: 'Hủy', style: 'cancel' },
         {
@@ -1546,6 +1541,7 @@ export default function HomeScreen() {
             setShowQuantityModal(false);
             setQuantityChapterNumber(null);
             setQuantitySpecialId(null);
+            setQuantitySeriesId(null);
           },
         },
       ],
