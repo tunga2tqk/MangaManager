@@ -1,0 +1,338 @@
+/**
+ * Logic sắp xếp tên theo bảng chữ cái tiếng Việt (thuần ABC).
+ * Không import React/React Native; chỉ là hàm thuần chạy được bằng tsx.
+ * Không dùng localeCompare, Intl hay regex \p{...}.
+ */
+
+export type SortMode = 'abc';
+
+/** Xếp hạng thanh điệu: ngang < huyền < hỏi < ngã < sắc < nặng. */
+const TONE_NONE = 0;
+const TONE_HUYEN = 1;
+const TONE_HOI = 2;
+const TONE_NGA = 3;
+const TONE_SAC = 4;
+const TONE_NANG = 5;
+
+/**
+ * Bảng chữ cái tiếng Việt + f/j/w/z (theo đề bài): tổng 33 chữ.
+ * Thứ tự chỉ số dùng để so chữ cái ở mức 1.
+ */
+const LETTER_ORDER: Readonly<Record<string, number>> = {
+  a: 0,
+  'ă': 1,
+  'â': 2,
+  b: 3,
+  c: 4,
+  d: 5,
+  'đ': 6,
+  e: 7,
+  'ê': 8,
+  f: 9,
+  g: 10,
+  h: 11,
+  i: 12,
+  j: 13,
+  k: 14,
+  l: 15,
+  m: 16,
+  n: 17,
+  o: 18,
+  'ô': 19,
+  'ơ': 20,
+  p: 21,
+  q: 22,
+  r: 23,
+  s: 24,
+  t: 25,
+  u: 26,
+  'ư': 27,
+  v: 28,
+  w: 29,
+  x: 30,
+  y: 31,
+  z: 32,
+};
+
+/** Dấu tạo chữ cái riêng: ă (U+0306), â/ê/ô (U+0302), ơ/ư (U+031B). */
+const LETTER_FORMING = new Set(['\u0306', '\u0302', '\u031b']);
+
+/** Dấu thanh: huyền, sắc, ngã, hỏi, nặng. */
+const TONE_MARK_RANK: Readonly<Record<string, number>> = {
+  '\u0300': TONE_HUYEN,
+  '\u0301': TONE_SAC,
+  '\u0303': TONE_NGA,
+  '\u0309': TONE_HOI,
+  '\u0323': TONE_NANG,
+};
+
+interface LetterInfo {
+  /** 0..32 với chữ trong bảng; -1 với chữ ngoài bảng. */
+  rank: number;
+  /** Mã các ký tự của chữ ngoài bảng (để so theo mã Unicode). */
+  codes: number[];
+  /** 0..5 theo bảng thanh điệu. */
+  tone: number;
+  /** 0 = thường, 1 = hoa. */
+  upper: number;
+}
+
+interface NumberSegment {
+  kind: 'number';
+  /** Dãy số đã bỏ số 0 đầu (giữ ít nhất 1 ký tự). */
+  value: string;
+  /** Số chữ số 0 đứng đầu. */
+  leadingZeros: number;
+}
+
+interface LetterSegment {
+  kind: 'letter';
+  letters: LetterInfo[];
+}
+
+type Segment = NumberSegment | LetterSegment;
+
+interface Prepared {
+  segments: Segment[];
+  tones: number[];
+  cases: number[];
+  nfc: string;
+}
+
+function isCombiningMark(ch: string): boolean {
+  const code = ch.codePointAt(0) as number;
+  return code >= 0x0300 && code <= 0x036f;
+}
+
+function isLetterBase(base: string): boolean {
+  const code = base.codePointAt(0) as number;
+  return (code >= 0x61 && code <= 0x7a) || code >= 0x80;
+}
+
+function isForeignBase(base: string): boolean {
+  return !((base >= 'a' && base <= 'z') || base === 'đ');
+}
+
+/** Ghép dấu tạo chữ cái riêng vào chữ gốc (đã hạ thường). */
+function formVietnameseLetter(base: string, marks: readonly string[]): string {
+  if (base === 'a') {
+    if (marks.includes('\u0306')) return 'ă';
+    if (marks.includes('\u0302')) return 'â';
+    return 'a';
+  }
+  if (base === 'e') {
+    if (marks.includes('\u0302')) return 'ê';
+    return 'e';
+  }
+  if (base === 'o') {
+    if (marks.includes('\u031b')) return 'ơ';
+    if (marks.includes('\u0302')) return 'ô';
+    return 'o';
+  }
+  if (base === 'u') {
+    if (marks.includes('\u031b')) return 'ư';
+    return 'u';
+  }
+  return base; // b, c, d, đ, f, ... không đổi.
+}
+
+function buildLetterInfo(base: string, marks: readonly string[], upper: number): LetterInfo {
+  let tone = TONE_NONE;
+  for (const m of marks) {
+    const t = TONE_MARK_RANK[m];
+    if (t !== undefined) {
+      tone = t;
+      break;
+    }
+  }
+
+  const foreignMark = marks.some(
+    (m) => !LETTER_FORMING.has(m) && TONE_MARK_RANK[m] === undefined,
+  );
+  const foreign = isForeignBase(base) || foreignMark;
+
+  if (!foreign) {
+    const letter = formVietnameseLetter(base, marks);
+    return { rank: LETTER_ORDER[letter] ?? -1, codes: [], tone, upper };
+  }
+
+  const codes = [base.codePointAt(0) as number, ...marks.map((m) => m.codePointAt(0) as number)];
+  return { rank: -1, codes, tone: TONE_NONE, upper };
+}
+
+/** Bỏ số 0 ở đầu dãy số nhưng giữ ít nhất 1 chữ số. */
+function stripLeadingZeros(digits: string): string {
+  let i = 0;
+  while (i < digits.length - 1 && digits[i] === '0') i += 1;
+  return digits.slice(i);
+}
+
+/** Tách tên thành các đoạn chữ/số; khoảng trắng và dấu câu chỉ là ranh giới đoạn. */
+function prepare(name: string): Prepared {
+  const segments: Segment[] = [];
+  const tones: number[] = [];
+  const cases: number[] = [];
+  let letterBuf: LetterInfo[] = [];
+  let digitBuf: string[] = [];
+
+  const flushLetters = (): void => {
+    if (letterBuf.length > 0) {
+      segments.push({ kind: 'letter', letters: letterBuf });
+      letterBuf = [];
+    }
+  };
+  const flushDigits = (): void => {
+    if (digitBuf.length > 0) {
+      const digits = digitBuf.join('');
+      const value = stripLeadingZeros(digits);
+      segments.push({ kind: 'number', value, leadingZeros: digits.length - value.length });
+      digitBuf = [];
+    }
+  };
+
+  let currentBase: string | null = null;
+  let currentMarks: string[] = [];
+  let currentUpper = 0;
+
+  const flushCluster = (): void => {
+    if (currentBase === null) return;
+    const code = currentBase.codePointAt(0) as number;
+    if (code >= 0x30 && code <= 0x39) {
+      flushLetters();
+      digitBuf.push(currentBase);
+    } else if (isLetterBase(currentBase)) {
+      flushDigits();
+      const info = buildLetterInfo(currentBase, currentMarks, currentUpper);
+      letterBuf.push(info);
+      tones.push(info.tone);
+      cases.push(info.upper);
+    } else {
+      flushLetters();
+      flushDigits();
+    }
+    currentBase = null;
+    currentMarks = [];
+    currentUpper = 0;
+  };
+
+  for (const ch of name) {
+    if (isCombiningMark(ch)) {
+      currentMarks.push(ch);
+      continue;
+    }
+    flushCluster();
+    const lower = ch.toLowerCase();
+    const nfd = Array.from(lower.normalize('NFD'));
+    currentBase = nfd[0] ?? ch;
+    currentMarks = nfd.slice(1);
+    currentUpper = ch !== lower ? 1 : 0;
+  }
+  flushCluster();
+
+  flushLetters();
+  flushDigits();
+
+  return { segments, tones, cases, nfc: name.normalize('NFC') };
+}
+
+function compareLetter(a: LetterInfo, b: LetterInfo): number {
+  if (a.rank >= 0 && b.rank >= 0) return a.rank - b.rank;
+  if (a.rank >= 0) return -1; // chữ trong bảng đứng trước chữ ngoài bảng.
+  if (b.rank >= 0) return 1;
+  const len = Math.min(a.codes.length, b.codes.length);
+  for (let i = 0; i < len; i += 1) {
+    if (a.codes[i] !== b.codes[i]) return a.codes[i] - b.codes[i];
+  }
+  return a.codes.length - b.codes.length;
+}
+
+function compareNumberValue(a: string, b: string): number {
+  if (a.length !== b.length) return a.length - b.length;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return (a.codePointAt(i) as number) - (b.codePointAt(i) as number);
+  }
+  return 0;
+}
+
+function compareSegment(a: Segment, b: Segment): number {
+  if (a.kind === 'number' && b.kind === 'number') return compareNumberValue(a.value, b.value);
+  if (a.kind === 'number') return -1; // số đứng trước chữ.
+  if (b.kind === 'number') return 1;
+  const len = Math.min(a.letters.length, b.letters.length);
+  for (let i = 0; i < len; i += 1) {
+    const d = compareLetter(a.letters[i], b.letters[i]);
+    if (d !== 0) return d;
+  }
+  return a.letters.length - b.letters.length;
+}
+
+function compareSequence(a: readonly number[], b: readonly number[]): number {
+  const len = Math.min(a.length, b.length);
+  for (let i = 0; i < len; i += 1) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return a.length - b.length;
+}
+
+function compareNfc(a: string, b: string): number {
+  const ca = Array.from(a);
+  const cb = Array.from(b);
+  const len = Math.min(ca.length, cb.length);
+  for (let i = 0; i < len; i += 1) {
+    const x = ca[i].codePointAt(0) as number;
+    const y = cb[i].codePointAt(0) as number;
+    if (x !== y) return x - y;
+  }
+  return ca.length - cb.length;
+}
+
+/**
+ * So sánh hai tên theo 5 mức: chữ/số (bỏ thanh) → thanh → số 0 đầu → hoa/thường → mã NFC.
+ * Trả < 0 nếu a đứng trước b, > 0 nếu a đứng sau, 0 nếu bằng nhau.
+ */
+export function compareNames(a: string, b: string): number {
+  const pa = prepare(a);
+  const pb = prepare(b);
+
+  // Mức 1: so từng đoạn, bỏ qua thanh điệu.
+  const segLen = Math.min(pa.segments.length, pb.segments.length);
+  for (let i = 0; i < segLen; i += 1) {
+    const d = compareSegment(pa.segments[i], pb.segments[i]);
+    if (d !== 0) return d;
+  }
+  if (pa.segments.length !== pb.segments.length) {
+    return pa.segments.length - pb.segments.length; // đoạn/tên ngắn hơn đứng trước.
+  }
+
+  // Mức 2: thanh điệu, xét từ trái sang phải.
+  const toneDiff = compareSequence(pa.tones, pb.tones);
+  if (toneDiff !== 0) return toneDiff;
+
+  // Mức 3: số 0 ở đầu (ít hơn đứng trước).
+  for (let i = 0; i < pa.segments.length; i += 1) {
+    const sa = pa.segments[i];
+    const sb = pb.segments[i];
+    if (sa.kind === 'number' && sb.kind === 'number' && sa.leadingZeros !== sb.leadingZeros) {
+      return sa.leadingZeros - sb.leadingZeros;
+    }
+  }
+
+  // Mức 4: hoa/thường (chữ thường đứng trước).
+  const caseDiff = compareSequence(pa.cases, pb.cases);
+  if (caseDiff !== 0) return caseDiff;
+
+  // Mức 5: so chuỗi gốc đã NFC theo mã ký tự.
+  return compareNfc(pa.nfc, pb.nfc);
+}
+
+/**
+ * Sắp xếp danh sách theo tên, trả MẢNG MỚI, không sửa mảng vào.
+ * Tên bằng nhau (compareNames = 0) thì so id để kết quả không phụ thuộc thứ tự đầu vào.
+ */
+export function sortByName<T extends { id: string; name: string }>(list: readonly T[]): T[] {
+  return [...list].sort((a, b) => {
+    const d = compareNames(a.name, b.name);
+    if (d !== 0) return d;
+    return compareNfc(a.id, b.id);
+  });
+}
