@@ -24,6 +24,7 @@ import { buildExportJsonContent } from '@/utils/exportOps';
 import { classifySheetsResponse, interpretBackupResponse, isRestorePayloadOk } from '@/utils/sheetsResponse';
 import { parseAppSettings, serializeAppSettings } from '@/utils/settingsOps';
 import { clampLevel, DEFAULT_LEVEL } from '@/utils/sizeOps';
+import type { SortMode } from '@/utils/sortOps';
 
 const BACKUP_SETTINGS_FILE =
   FileSystem.documentDirectory + 'mangamanager-backup-settings.json';
@@ -98,6 +99,10 @@ interface AppDataContextValue {
   searchShowSeries: boolean;
   toggleSearchShowSpecial: () => void;
   toggleSearchShowSeries: () => void;
+  homeSortMode: SortMode;
+  detailSortMode: SortMode;
+  setHomeSortMode: (mode: SortMode) => void;
+  setDetailSortMode: (mode: SortMode) => void;
   createRequestCount: number;
   requestCreateSeries: () => void;
   draftRequestCount: number;
@@ -283,6 +288,10 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const [searchShowSeries, setSearchShowSeries] = useState(true);
   const searchShowSpecialRef = useRef(true);
   const searchShowSeriesRef = useRef(true);
+  const [homeSortMode, setHomeSortModeState] = useState<SortMode>('abc');
+  const [detailSortMode, setDetailSortModeState] = useState<SortMode>('abc');
+  const homeSortModeRef = useRef<SortMode>('abc');
+  const detailSortModeRef = useRef<SortMode>('abc');
   // Chuỗi ghi settings tuần tự: mỗi lần ghi chờ lần trước xong, không bao giờ ghi song song.
   const writeChainRef = useRef<Promise<void>>(Promise.resolve());
   const [backupEndpoint, setBackupEndpoint] = useState(DEFAULT_BACKUP_ENDPOINT);
@@ -314,10 +323,14 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         chapterSizeRef.current = parsed.chapterSize;
         searchShowSpecialRef.current = parsed.searchShowSpecial;
         searchShowSeriesRef.current = parsed.searchShowSeries;
+        homeSortModeRef.current = parsed.homeSortMode;
+        detailSortModeRef.current = parsed.detailSortMode;
         setSeriesSize(parsed.seriesSize);
         setChapterSize(parsed.chapterSize);
         setSearchShowSpecial(parsed.searchShowSpecial);
         setSearchShowSeries(parsed.searchShowSeries);
+        setHomeSortModeState(parsed.homeSortMode);
+        setDetailSortModeState(parsed.detailSortMode);
 
         const storedExportDir = await AsyncStorage.getItem(EXPORT_DIR_URI_KEY).catch(() => null);
         setHasSavedExportDir(!!storedExportDir);
@@ -344,6 +357,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
             chapterSize: chapterSizeRef.current,
             searchShowSpecial: searchShowSpecialRef.current,
             searchShowSeries: searchShowSeriesRef.current,
+            homeSortMode: homeSortModeRef.current,
+            detailSortMode: detailSortModeRef.current,
           }),
         ),
       );
@@ -376,6 +391,18 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const toggleSearchShowSeries = () => {
     searchShowSeriesRef.current = !searchShowSeriesRef.current;
     setSearchShowSeries(searchShowSeriesRef.current);
+    saveSettings();
+  };
+
+  const setHomeSortMode = (mode: SortMode) => {
+    homeSortModeRef.current = mode;
+    setHomeSortModeState(mode);
+    saveSettings();
+  };
+
+  const setDetailSortMode = (mode: SortMode) => {
+    detailSortModeRef.current = mode;
+    setDetailSortModeState(mode);
     saveSettings();
   };
 
@@ -813,6 +840,10 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     searchShowSeries,
     toggleSearchShowSpecial,
     toggleSearchShowSeries,
+    homeSortMode,
+    detailSortMode,
+    setHomeSortMode,
+    setDetailSortMode,
     createRequestCount,
     requestCreateSeries,
     draftRequestCount,

@@ -1,4 +1,4 @@
-import { compareNames, sortByName, type SortMode } from '../utils/sortOps';
+import { compareNames, sortByKey, sortByName, type SortMode } from '../utils/sortOps';
 
 let passed = 0;
 let failed = 0;
@@ -81,6 +81,15 @@ assert(lt('ab', 'abc'), 'tiền tố: "ab" < "abc"');
 // Tên thật: "Đố vui 2009 1.2.3" trước "Kỷ niệm về bà".
 assert(lt('Đố vui 2009 1.2.3', 'Kỷ niệm về bà'), 'tên thật: "Đố vui 2009 1.2.3" < "Kỷ niệm về bà"');
 
+// Dấu câu/ký hiệu/khoảng trắng ngoài ASCII là ranh giới đoạn (không phải chữ).
+assert(lt('a\u00a0b', 'ab'), 'ranh giới: U+00A0 tách đoạn nên "a\u00a0b" < "ab"');
+assert(lt('a…b', 'ab'), 'ranh giới: "…" tách đoạn nên "a…b" < "ab"');
+assert(lt('a“b', 'ab'), 'ranh giới: "“" tách đoạn nên "a“b" < "ab"');
+assert(lt('a”b', 'ab'), 'ranh giới: "”" tách đoạn nên "a”b" < "ab"');
+
+// Chữ Nhật vẫn là chữ (tạo đoạn chữ), không phải ranh giới.
+assert(compareNames('あ', '…') > 0, 'chữ Nhật: "あ" là chữ, "…" là ranh giới');
+
 // Phản đối xứng trên một tập tên mẫu.
 {
   const samples = [
@@ -129,6 +138,23 @@ assert(lt('Đố vui 2009 1.2.3', 'Kỷ niệm về bà'), 'tên thật: "Đố 
   const r2 = sortByName(make().reverse());
   assert(r1.map((x) => x.id).join(',') === 'a,m,z', 'sortByName: trùng tên xếp theo id');
   assert(r2.map((x) => x.id).join(',') === 'a,m,z', 'sortByName: trùng tên ổn định dù đảo đầu vào');
+}
+
+// sortByKey: không sửa mảng vào, sắp theo tên/id nằm ở trường lồng.
+{
+  const input = [
+    { series: { id: 's1', name: 'X' }, chapter: { id: 'c1', name: 'Tập 10' } },
+    { series: { id: 's1', name: 'X' }, chapter: { id: 'c2', name: 'Tập 2' } },
+  ];
+  const result = sortByKey(input, (x) => x.chapter.name, (x) => x.chapter.id);
+  assert(
+    input.length === 2 && input[0].chapter.id === 'c1' && input[1].chapter.id === 'c2',
+    'sortByKey: không sửa mảng vào',
+  );
+  assert(
+    result !== input && result[0].chapter.id === 'c2' && result[1].chapter.id === 'c1',
+    'sortByKey: sắp theo tên lồng (Tập 2 < Tập 10)',
+  );
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

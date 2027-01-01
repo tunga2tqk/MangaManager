@@ -2,10 +2,12 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { memo, useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import SortButton from '@/components/SortButton';
 import { SCREEN_WIDTH } from '@/constants/layout';
 import { PENDING_GOLD } from '@/styles/homeStyles';
 import type { Chapter, GroupTag, MangaSeries } from '@/types';
 import { GROUP_TAGS, getGroupTag } from '@/utils/groupTagOps';
+import { sortByName, type SortMode } from '@/utils/sortOps';
 import {
   getChapterGridMetrics,
   getLongestLabelLen,
@@ -43,6 +45,8 @@ interface MangaDetailModalProps {
   onAddSpecial: () => void;
   onChapterPress: (number: number) => void;
   onSpecialPress: (id: string) => void;
+  sortMode: SortMode;
+  onSortModeChange: (mode: SortMode) => void;
   highlightedChapterNumbers?: ReadonlySet<number> | number[];
   highlightedSpecialIds?: ReadonlySet<string> | string[];
 }
@@ -152,6 +156,8 @@ export default function MangaDetailModal({
   onAddSpecial,
   onChapterPress,
   onSpecialPress,
+  sortMode,
+  onSortModeChange,
   highlightedChapterNumbers = [],
   highlightedSpecialIds = [],
 }: MangaDetailModalProps) {
@@ -171,9 +177,11 @@ export default function MangaDetailModal({
   const visibleChapters = isTrial
     ? filteredChapters.filter((chapter) => highlightedChapterNumberSet.has(chapter.number))
     : filteredChapters;
-  const visibleSpecialChapters = isTrial
+  const filteredSpecialChapters = isTrial
     ? specialChapters.filter((chapter) => highlightedSpecialIdSet.has(chapter.id))
     : filterByChapterFilter(specialChapters, effectiveFilter);
+  const visibleSpecialChapters =
+    sortMode === 'abc' ? sortByName(filteredSpecialChapters) : filteredSpecialChapters;
 
   // Độ dài nhãn dài nhất của số tập của bộ (tính MỘT lần cho cả bộ).
   const chapterLabelLen = useMemo(
@@ -259,6 +267,13 @@ export default function MangaDetailModal({
               </Pressable>
             );
           })}
+          <View style={styles.sortButtonWrapper}>
+            <SortButton
+              value={sortMode}
+              onChange={onSortModeChange}
+              containerStyle={styles.sortButtonDetail}
+            />
+          </View>
           <Pressable style={styles.addSpecialButton} onPress={onAddSpecial} accessibilityLabel="Thêm tập đặc biệt">
             <Ionicons name="add" size={20} color="#4338ca" />
           </Pressable>
@@ -347,6 +362,15 @@ export default function MangaDetailModal({
 
         {(children && children.length > 0) && (
           <View style={styles.childrenSection}>
+            {isGroup && (
+              <View style={styles.childrenSortRow}>
+                <SortButton
+                  value={sortMode}
+                  onChange={onSortModeChange}
+                  containerStyle={styles.sortButtonDetail}
+                />
+              </View>
+            )}
             <Text style={styles.childrenTitle}>Bộ nhỏ ({children.length})</Text>
             <View style={styles.childrenList}>
               {children.map((child) => (
@@ -493,6 +517,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginLeft: 'auto',
   },
+  sortButtonWrapper: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sortButtonDetail: {
+    backgroundColor: '#eef2ff',
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 10,
+  },
   specialSection: {},
   specialList: {
     gap: 8,
@@ -614,6 +649,11 @@ const styles = StyleSheet.create({
   },
   childrenSection: {
     marginTop: 24,
+  },
+  childrenSortRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginBottom: 8,
   },
   childrenTitle: {
     fontSize: 13,

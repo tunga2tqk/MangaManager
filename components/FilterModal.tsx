@@ -10,6 +10,7 @@ import { hasGroupFilter, maskToTags, matchesGroupMask } from '@/utils/groupFilte
 import { GROUP_TAGS } from '@/utils/groupTagOps';
 import { initialBoxCount, nextBoxCount } from '@/utils/progressiveOps';
 import { getChapterGridMetrics, getLongestLabelLen } from '@/utils/sizeOps';
+import { sortByName } from '@/utils/sortOps';
 import type { AttributeGroup, MangaSeries } from '@/types';
 
 function FilterTagChip({
@@ -140,12 +141,14 @@ function FilterModal({
     return { cellWidth, fontSize };
   };
 
+  const sortedSeriesList = useMemo(() => sortByName(seriesList), [seriesList]);
+
   // Dữ liệu panel đang hiển thị; trả mảng rỗng khi modal ẩn để không tính toán vô ích.
   const visiblePanelRows = useMemo<PanelRow[]>(() => {
     if (!visible) return [];
     const rows: PanelRow[] = [];
     if (showMissingPanel) {
-      seriesList.forEach((series) => {
+      sortedSeriesList.forEach((series) => {
         if (!matchesGroupMask(series, selectedGroupMask)) return;
         if (series.isGroup === true) return;
         const missing = series.chapters.filter((c) => c.status === 'missing');
@@ -170,7 +173,7 @@ function FilterModal({
         });
       });
     } else {
-      seriesList.forEach((series) => {
+      sortedSeriesList.forEach((series) => {
         if (!matchesGroupMask(series, selectedGroupMask)) return;
         if (series.isGroup === true) return;
         const chaptersToShow = selectedFilterTags.length > 0
@@ -187,7 +190,7 @@ function FilterModal({
       });
     }
     return rows;
-  }, [visible, showMissingPanel, seriesList, selectedFilterTags, selectedGroupMask, filterMatchMode, tagsMatch, chapterSize]);
+  }, [visible, showMissingPanel, sortedSeriesList, selectedFilterTags, selectedGroupMask, filterMatchMode, tagsMatch, chapterSize]);
 
   const cellCounts = useMemo(() => visiblePanelRows.map((row) => row.chapters.length), [visiblePanelRows]);
   const cellCountsRef = useRef<number[]>(cellCounts);

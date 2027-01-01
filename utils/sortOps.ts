@@ -104,9 +104,40 @@ function isCombiningMark(ch: string): boolean {
   return code >= 0x0300 && code <= 0x036f;
 }
 
+function isFullwidthPunctuation(code: number): boolean {
+  return (
+    (code >= 0xff01 && code <= 0xff0f) ||
+    (code >= 0xff1a && code <= 0xff20) ||
+    (code >= 0xff3b && code <= 0xff40) ||
+    (code >= 0xff5b && code <= 0xff65) ||
+    (code >= 0xffe0 && code <= 0xffee)
+  );
+}
+
+function isEmojiBase(code: number): boolean {
+  return code >= 0x1f000 && code <= 0x1faff;
+}
+
+/**
+ * Ký tự ngoài ASCII không phải chữ (dấu câu/ký hiệu/khoảng trắng/emoji) — chỉ là ranh giới đoạn.
+ * Chữ thật (đ, chữ Latin có dấu, Nhật, Hàn, Trung) nằm ngoài các khoảng này nên vẫn là chữ.
+ */
+function isNonAsciiBoundary(code: number): boolean {
+  if (code >= 0x0080 && code <= 0x00bf) return true;
+  if (code === 0x00d7 || code === 0x00f7) return true; // × ÷
+  if (code >= 0x2000 && code <= 0x2bff) return true;
+  if (code >= 0x3000 && code <= 0x303f) return true;
+  if (isFullwidthPunctuation(code)) return true;
+  if (code === 0xfeff) return true;
+  if (isEmojiBase(code)) return true;
+  return false;
+}
+
 function isLetterBase(base: string): boolean {
   const code = base.codePointAt(0) as number;
-  return (code >= 0x61 && code <= 0x7a) || code >= 0x80;
+  if (code >= 0x61 && code <= 0x7a) return true;
+  if (code < 0x80) return false;
+  return !isNonAsciiBoundary(code);
 }
 
 function isForeignBase(base: string): boolean {
@@ -287,13 +318,10 @@ function compareNfc(a: string, b: string): number {
 }
 
 /**
- * So sánh hai tên theo 5 mức: chữ/số (bỏ thanh) → thanh → số 0 đầu → hoa/thường → mã NFC.
+ * So sánh hai Prepared theo 5 mức: chữ/số (bỏ thanh) → thanh → số 0 đầu → hoa/thường → mã NFC.
  * Trả < 0 nếu a đứng trước b, > 0 nếu a đứng sau, 0 nếu bằng nhau.
  */
-export function compareNames(a: string, b: string): number {
-  const pa = prepare(a);
-  const pb = prepare(b);
-
+function comparePrepared(pa: Prepared, pb: Prepared): number {
   // Mức 1: so từng đoạn, bỏ qua thanh điệu.
   const segLen = Math.min(pa.segments.length, pb.segments.length);
   for (let i = 0; i < segLen; i += 1) {
@@ -326,13 +354,33 @@ export function compareNames(a: string, b: string): number {
 }
 
 /**
- * Sắp xếp danh sách theo tên, trả MẢNG MỚI, không sửa mảng vào.
- * Tên bằng nhau (compareNames = 0) thì so id để kết quả không phụ thuộc thứ tự đầu vào.
+ * So sánh hai tên theo 5 mức: chữ/số (bỏ thanh) → thanh → số 0 đầu → hoa/thường → mã NFC.
+ * Trả < 0 nếu a đứng trước b, > 0 nếu a đứng sau, 0 nếu bằng nhau.
  */
+export function compareNames(a: string, b: string): number {
+  return comparePrepared(prepare(a), prepare(b));
+}
+
+/**
+ * Sắp xếp danh sách theo tên, trả MẢNG MỚI, không sửa mảng vào.
+ * Mỗi tên chỉ prepare MỘT lần rồi mới sort; tên bằng nhau (comparePrepared = 0) thì so id
+ * để kết quả không phụ thuộc thứ tự đầu vào. getName/getId cho phép tên/id nằm ở trường lồng.
+ */
+export function sortByKey<T>(
+  list: readonly T[],
+  getName: (item: T) => string,
+  getId: (item: T) => string,
+): T[] {
+  return list
+    .map((item) => ({ item, prepared: prepare(getName(item)), id: getId(item) }))
+    .sort((a, b) => {
+      const d = comparePrepared(a.prepared, b.prepared);
+      if (d !== 0) return d;
+      return compareNfc(a.id, b.id);
+    })
+    .map((entry) => entry.item);
+}
+
 export function sortByName<T extends { id: string; name: string }>(list: readonly T[]): T[] {
-  return [...list].sort((a, b) => {
-    const d = compareNames(a.name, b.name);
-    if (d !== 0) return d;
-    return compareNfc(a.id, b.id);
-  });
+  return sortByKey(list, (item) => item.name, (item) => item.id);
 }

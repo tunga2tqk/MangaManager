@@ -25,6 +25,8 @@ function assert(condition: boolean, label: string): void {
   assert(s.chapterSize === DEFAULT_APP_SETTINGS.chapterSize, 'parseAppSettings: null → chapterSize mặc định');
   assert(s.searchShowSpecial === true, 'parseAppSettings: null → searchShowSpecial = true');
   assert(s.searchShowSeries === true, 'parseAppSettings: null → searchShowSeries = true');
+  assert(s.homeSortMode === 'abc', 'parseAppSettings: null → homeSortMode = abc');
+  assert(s.detailSortMode === 'abc', 'parseAppSettings: null → detailSortMode = abc');
 }
 
 // 2. file cũ chỉ có seriesSize/chapterSize → bool mặc định true
@@ -34,6 +36,8 @@ function assert(condition: boolean, label: string): void {
   assert(s.chapterSize === 3, 'parseAppSettings: file cũ giữ chapterSize = 3');
   assert(s.searchShowSpecial === true, 'parseAppSettings: file cũ → searchShowSpecial = true');
   assert(s.searchShowSeries === true, 'parseAppSettings: file cũ → searchShowSeries = true');
+  assert(s.homeSortMode === 'abc', 'parseAppSettings: file cũ → homeSortMode = abc');
+  assert(s.detailSortMode === 'abc', 'parseAppSettings: file cũ → detailSortMode = abc');
 }
 
 // 3. cỡ ngoài khoảng → clampLevel
@@ -71,6 +75,8 @@ function assert(condition: boolean, label: string): void {
     chapterSize: 2,
     searchShowSpecial: false,
     searchShowSeries: true,
+    homeSortMode: 'abc',
+    detailSortMode: 'abc',
   };
   const round = parseAppSettings(serializeAppSettings(input));
   assert(
@@ -79,15 +85,25 @@ function assert(condition: boolean, label: string): void {
   );
   assert(round.searchShowSpecial === false, 'serialize→parse: giữ searchShowSpecial = false');
   assert(round.searchShowSeries === true, 'serialize→parse: giữ searchShowSeries = true');
+  assert(round.homeSortMode === 'abc', 'serialize→parse: giữ homeSortMode = abc');
+  assert(round.detailSortMode === 'abc', 'serialize→parse: giữ detailSortMode = abc');
 }
 
-// 8. serialize trả object phẳng đủ 4 trường
+// 8. serialize trả object phẳng đủ 6 trường
 {
   const out = serializeAppSettings(DEFAULT_APP_SETTINGS);
   assert(
-    'seriesSize' in out && 'chapterSize' in out && 'searchShowSpecial' in out && 'searchShowSeries' in out,
-    'serializeAppSettings: đủ 4 trường',
+    'seriesSize' in out && 'chapterSize' in out && 'searchShowSpecial' in out && 'searchShowSeries' in out &&
+      'homeSortMode' in out && 'detailSortMode' in out,
+    'serializeAppSettings: đủ 6 trường',
   );
+}
+
+// 9. sort sai giá trị → mặc định 'abc'
+{
+  const s = parseAppSettings({ homeSortMode: 'date', detailSortMode: 123 });
+  assert(s.homeSortMode === 'abc', 'parseAppSettings: homeSortMode sai giá trị → abc');
+  assert(s.detailSortMode === 'abc', 'parseAppSettings: detailSortMode sai kiểu → abc');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

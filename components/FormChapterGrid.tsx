@@ -15,6 +15,7 @@ import {
   type FormOverrides,
 } from '@/utils/formChapterOps';
 import { getChapterGridMetrics, getLongestLabelLen, getSpecialChapterScale } from '@/utils/sizeOps';
+import { sortByName, type SortMode } from '@/utils/sortOps';
 
 // Bề rộng khả dụng của lưới trong form = SCREEN_WIDTH trừ padding ngang của styles.modalContent (20 × 2).
 const FORM_GRID_GAP = 8;
@@ -25,6 +26,7 @@ interface FormChapterGridProps {
   total: number;
   overrides: FormOverrides;
   chapterSize: number;
+  sortMode: SortMode;
   onToggleRegular: (number: number) => void;
   onToggleSpecial: (id: string) => void;
   onSetRegular: (number: number, count: number) => void;
@@ -57,12 +59,16 @@ export default function FormChapterGrid({
   total,
   overrides,
   chapterSize,
+  sortMode,
   onToggleRegular,
   onToggleSpecial,
   onSetRegular,
   onSetSpecial,
 }: FormChapterGridProps) {
-  const specials = baseline.specialChapters ?? [];
+  const specials = useMemo(
+    () => (sortMode === 'abc' ? sortByName(baseline.specialChapters ?? []) : baseline.specialChapters ?? []),
+    [baseline.specialChapters, sortMode],
+  );
 
   const displayTotal = useMemo(() => getDisplayTotal(baseline.chapters, total), [baseline.chapters, total]);
   const cells = useMemo(

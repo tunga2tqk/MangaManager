@@ -18,6 +18,7 @@ import { styles } from '@/styles/homeStyles';
 import type { MangaSeries } from '@/types';
 import { getCompactPath, groupErrorToMessage } from '@/utils/groupOps';
 import { normalizeSearch } from '@/utils/text';
+import { sortByName } from '@/utils/sortOps';
 
 interface SeriesPickerModalProps {
   visible: boolean;
@@ -54,8 +55,8 @@ export default function SeriesPickerModal({
 
   const filtered = useMemo(() => {
     const q = normalizeSearch(query.trim());
-    if (!q) return candidates;
-    return candidates.filter((s) => normalizeSearch(s.name).includes(q));
+    const base = q ? candidates.filter((s) => normalizeSearch(s.name).includes(q)) : candidates;
+    return sortByName(base);
   }, [candidates, query]);
 
   const pathText = (seriesId: string): string | null =>

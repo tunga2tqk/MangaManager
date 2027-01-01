@@ -5,6 +5,7 @@ import SeriesPickerModal from '@/components/SeriesPickerModal';
 import ImageCropper from '@/components/ImageCropper';
 import DraftPanel from '@/components/DraftPanel';
 import FormChapterGrid from '@/components/FormChapterGrid';
+import SortButton from '@/components/SortButton';
 import {
   GRID_GAP,
   GRID_PADDING,
@@ -23,6 +24,7 @@ import { computeSearchView } from '@/utils/searchViewOps';
 import { getSeriesCardMetrics } from '@/utils/sizeOps';
 import { DEFAULT_GROUP_TAG, GROUP_TAGS, getGroupTag, sameSeriesListIgnoringGroupTag } from '@/utils/groupTagOps';
 import { hasGroupFilter, maskToTags, matchesGroupMask, toggleGroupBit } from '@/utils/groupFilterOps';
+import { sortByKey, sortByName } from '@/utils/sortOps';
 import {
   applyOverrides,
   chapterCount,
@@ -107,6 +109,10 @@ export default function HomeScreen() {
     searchShowSeries,
     toggleSearchShowSpecial,
     toggleSearchShowSeries,
+    homeSortMode,
+    detailSortMode,
+    setHomeSortMode,
+    setDetailSortMode,
     createRequestCount,
     draftRequestCount,
     draftPanelRequestCount,
@@ -218,7 +224,7 @@ export default function HomeScreen() {
       const s = seriesList.find((x) => x.id === id);
       if (s && !result.some((r) => r.id === id)) result.push(s);
     }
-    return result.sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }));
+    return sortByName(result);
   }, [editingSeriesId, seriesList, formRemovedChildIds, formAddedChildIds]);
 
   // Bộ đủ điều kiện làm cha (trừ chính nó và mọi con cháu, kể cả con đang thêm trong nháp).
@@ -260,9 +266,7 @@ export default function HomeScreen() {
 
   const detailChildren = useMemo(() => {
     if (!selectedId) return [] as MangaSeries[];
-    return getChildren(selectedId)
-      .slice()
-      .sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }));
+    return sortByName(getChildren(selectedId));
   }, [selectedId, seriesList]);
 
   // Các id cần viền vàng trên lưới: bộ bị chạm + mọi tổ tiên (để bộ gốc sáng khi hậu duệ bị chạm).
@@ -707,7 +711,7 @@ export default function HomeScreen() {
   const filteredSeries = useMemo(() => {
     const activeTags = selectedFilterTags.length > 0 ? selectedFilterTags : (tagFilter === 'all' ? [] : [tagFilter]);
     const groupActive = hasGroupFilter(selectedGroupMask);
-    return seriesList.filter((series) => {
+    const filtered = seriesList.filter((series) => {
       // Điều kiện Nhóm (AND với lọc tag): chỉ xét nhãn của CHÍNH bộ, không kế thừa cha/con.
       if (groupActive && !matchesGroupMask(series, selectedGroupMask)) return false;
 
@@ -725,7 +729,8 @@ export default function HomeScreen() {
       // Không lọc: chỉ hiện bộ cấp gốc.
       return !series.parentId;
     });
-  }, [seriesList, tagFilter, selectedFilterTags, filterMatchMode, selectedGroupMask]);
+    return homeSortMode === 'abc' ? sortByName(filtered) : filtered;
+  }, [seriesList, tagFilter, selectedFilterTags, filterMatchMode, selectedGroupMask, homeSortMode]);
 
   // Enhanced search results: matching series + matching special chapters + matching regular chapters (by number).
   const searchResults = useMemo(() => {
@@ -733,15 +738,21 @@ export default function HomeScreen() {
     if (!query) return null;
 
     // Tìm theo tên bộ: giữ NGUYÊN cách cũ (hạ thường, không bỏ dấu) để không làm mất kết quả theo tên.
-    const matchingSeries = seriesList.filter((series) =>
+    const rawMatchingSeries = seriesList.filter((series) =>
       series.name.toLowerCase().includes(query),
     );
+    const matchingSeries =
+      homeSortMode === 'abc' ? sortByName(rawMatchingSeries) : rawMatchingSeries;
 
-    const matchingSpecialChapters = seriesList.flatMap((series) =>
+    const rawMatchingSpecialChapters = seriesList.flatMap((series) =>
       (series.specialChapters || [])
         .filter((chapter) => chapter.name.toLowerCase().includes(query))
         .map((chapter) => ({ series, chapter })),
     );
+    const matchingSpecialChapters =
+      homeSortMode === 'abc'
+        ? sortByKey(rawMatchingSpecialChapters, (x) => x.chapter.name, (x) => x.chapter.id)
+        : rawMatchingSpecialChapters;
 
     // Khối bổ sung: tìm tập thường theo số. Không thay thế tìm tên ở trên.
     const parsed = parseSearchQuery(searchQuery);
@@ -761,7 +772,7 @@ export default function HomeScreen() {
     }
 
     return { matchingSeries, matchingSpecialChapters, matchingRegularChapters, regularHiddenCount };
-  }, [seriesList, searchQuery]);
+  }, [seriesList, searchQuery, homeSortMode]);
 
   const selectedSeries = useMemo(
     () => seriesList.find((s) => s.id === selectedId) ?? null,
@@ -1809,9 +1820,12 @@ export default function HomeScreen() {
           )}
         </View>
 
-        {/* Nút Nháp đã chuyển xuống thanh tab. Giữ chỗ trống (flex 1, cao 48) để ô
-            tìm kiếm và nút lọc giữ nguyên kích thước — chỗ này dành cho Việc 20. */}
-        <View style={{ flex: 1, height: 48 }} />
+        {/* Nút sắp xếp thay chỗ giữ (flex 1, cao 48) để ô tìm kiếm và nút lọc giữ nguyên kích thước. */}
+        <SortButton
+          value={homeSortMode}
+          onChange={setHomeSortMode}
+          containerStyle={styles.filterButton}
+        />
 
         <Pressable
           style={[
@@ -1956,6 +1970,8 @@ export default function HomeScreen() {
               onAddSpecial={() => setShowSpecialChapterModal(true)}
               onChapterPress={handleOpenQuantityModalForChapter}
               onSpecialPress={handleOpenQuantityModalForSpecial}
+              sortMode={detailSortMode}
+              onSortModeChange={setDetailSortMode}
               highlightedChapterNumbers={detailHighlight.chapterNumbers}
               highlightedSpecialIds={detailHighlight.specialIds}
             />
@@ -2135,6 +2151,7 @@ export default function HomeScreen() {
                       total={parseTotalInput(formTotal)}
                       overrides={formOverrides}
                       chapterSize={chapterSize}
+                      sortMode={detailSortMode}
                       onToggleRegular={handleToggleRegularOverride}
                       onToggleSpecial={handleToggleSpecialOverride}
                       onSetRegular={handleSetRegularOverride}
