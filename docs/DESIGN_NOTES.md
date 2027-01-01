@@ -118,10 +118,10 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
 
 ## 4. Cỡ hiển thị
 
-- `seriesSize`/`chapterSize` (mức 1–10, mặc định 5) lưu trong
-  `mangamanager-settings.json` (contexts/AppDataContext.tsx:29), KHÔNG nằm trong
-  export/import/Sheets (exportOps.ts:18-24, AppDataContext.tsx:505-521, importOps chỉ đọc
-  seriesList).
+- `seriesSize`/`chapterSize` (mức 1–10, mặc định 5) cùng `searchShowSpecial`/`searchShowSeries`
+  (mặc định true) lưu trong `mangamanager-settings.json` (contexts/AppDataContext.tsx:30),
+  KHÔNG nằm trong export/import/Sheets (exportOps.ts:18-24, AppDataContext.tsx:556-568,
+  importOps chỉ đọc seriesList).
 - `utils/sizeOps.ts`: `getSeriesColumns` (:24), `getChapterGridMetrics` (:105) dùng chung
   ở `components/MangaDetailModal.tsx:193` và `components/FilterModal.tsx:125`.
 - `getSeriesCardMetrics` (utils/sizeOps.ts) là nguồn kích thước thẻ bộ truyện dùng chung
@@ -212,6 +212,20 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   giữ đúng số vừa nhập). Còn nháp (bật hoặc tạm tắt) thì chặn Import/Khôi phục mẫu/Khôi phục Sheets bằng Alert
   chung "Đang có nháp". Back giữ nguyên: khi tạm tắt KHÔNG hỏi thoát nháp (chỉ hỏi khi `draftMode` bật).
   Export/Sheets không mang metadata nháp nhưng số liệu seriesList gồm cả phần chưa áp dụng.
+- (r) 2027-01-01 (Việc 19): tìm kiếm Trang chủ có hai nút bật/tắt "Tập đặc biệt" và "Bộ truyện"
+  (khối tập thường không có nút tắt), thứ tự khối: tập đặc biệt → bộ truyện → tập thường; logic
+  hiển thị thuần ở `computeSearchView` (utils/searchViewOps.ts:36-44; nút ở app/(tabs)/index.tsx:1572-1575,
+  thứ tự khối :1594/:1648/:1727). Trạng thái hai nút lưu trong file settings cùng cỡ hiển thị qua
+  `parseAppSettings`/`serializeAppSettings` (utils/settingsOps.ts:30-43/:46-53, thiếu/sai kiểu → true ở
+  :20-22), ghi tuần tự qua `writeChainRef` (contexts/AppDataContext.tsx:287, saveSettings :337-354),
+  không nằm trong Export/Sheets (exportOps.ts:18-24, AppDataContext.tsx:556-568). Cửa sổ số bản không
+  còn phụ thuộc màn chi tiết: dùng `quantitySeriesId` + `openQuantityModalForSpecial(seriesId,
+  specialChapterId)` (index.tsx:165, :1269-1280), đặt số bản qua `setChapterCount`/`setSpecialChapterCount`
+  (utils/chapterOps.ts:72-87/:96-112). Dòng tập đặc biệt trong kết quả tìm kiếm hiện ô số bản
+  (chưa có = 0; `specialChapterCount` utils/formChapterOps.ts:26-28), ấn mở cửa sổ số bản có nút
+  "Xóa tập này" (index.tsx:1624-1638, :1497-1538); dòng tập thường vẫn "Đã có/Chưa có" (index.tsx:1760-1773).
+  `toggleSpecialChapterStatus` còn giữ cho test (utils/chapterOps.ts:8-24).
+
 
 
 
