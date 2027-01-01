@@ -15,7 +15,7 @@ import {
 import { useAppData } from '@/contexts/AppDataContext';
 import type { AttributeGroup, Chapter, ChapterStatus, GroupTag, MangaSeries } from '@/types';
 import { tagsMatch } from '@/utils/tags';
-import { removeSpecialChapter, setChapterCount, setSpecialChapterCount, toggleChapterStatus, toggleSpecialChapterStatus } from '@/utils/chapterOps';
+import { removeSpecialChapter, setChapterCount, setSpecialChapterCount, toggleChapterStatus } from '@/utils/chapterOps';
 import { buildChaptersForTotal, countOwnedChaptersDropped, parseTotalInput } from '@/utils/seriesTotal';
 import { filterByChapterFilter } from '@/utils/chapterFilterOps';
 import { capMatches, findChapterMatches, normalizeQueryText, parseSearchQuery, REGULAR_SEARCH_CAP } from '@/utils/searchOps';
@@ -1417,22 +1417,6 @@ export default function HomeScreen() {
     });
   };
 
-  // Đổi trạng thái tập đặc biệt ngay tại dòng kết quả tìm kiếm (Home).
-  const handleToggleSpecialChapterInSearch = (seriesId: string, specialChapterId: string) => {
-    const cur: MangaSeries[] = getSeriesList();
-    const series = cur.find((s) => s.id === seriesId);
-    if (!series) return; // bộ không tồn tại => no-op
-    const nextSeries = toggleSpecialChapterStatus(series, specialChapterId);
-    if (!nextSeries) return; // tập đặc biệt không tồn tại => no-op
-    const nextList: MangaSeries[] = cur.map((s) => (s.id === seriesId ? nextSeries : s));
-    const sp = nextSeries.specialChapters?.find((c) => c.id === specialChapterId);
-    const spName = sp?.name ?? 'tập đặc biệt';
-    const statusLabel = sp?.status === 'owned' ? 'Đã có' : 'Chưa có';
-    record(`Đổi trạng thái tập đặc biệt ${series.name} · ${spName} · ${statusLabel}`, nextList, {
-      history: true,
-    });
-  };
-
   // Đổi trạng thái tập thường ngay tại dòng kết quả tìm kiếm (Home).
   const handleToggleChapterInSearch = (seriesId: string, chapterNumber: number) => {
     const cur: MangaSeries[] = getSeriesList();
@@ -1642,14 +1626,14 @@ export default function HomeScreen() {
                         styles.searchChapterStatusCell,
                         chapter.status === 'owned' && styles.searchChapterStatusOwned,
                       ]}
-                      onPress={() => handleToggleSpecialChapterInSearch(series.id, chapter.id)}
+                      onPress={() => openQuantityModalForSpecial(series.id, chapter.id)}
                       hitSlop={8}>
                       <Text
                         style={[
                           styles.searchChapterStatusText,
                           chapter.status === 'owned' && styles.searchChapterStatusTextOwned,
                         ]}>
-                        {chapter.status === 'owned' ? 'Đã có' : 'Chưa có'}
+                        {specialChapterCount(chapter)}
                       </Text>
                     </Pressable>
                     {isTouched ? (
