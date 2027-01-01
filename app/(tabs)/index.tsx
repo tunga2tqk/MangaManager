@@ -19,6 +19,7 @@ import { removeSpecialChapter, setChapterCount, setSpecialChapterCount, toggleCh
 import { buildChaptersForTotal, countOwnedChaptersDropped, parseTotalInput } from '@/utils/seriesTotal';
 import { filterByChapterFilter } from '@/utils/chapterFilterOps';
 import { capMatches, findChapterMatches, normalizeQueryText, parseSearchQuery, REGULAR_SEARCH_CAP } from '@/utils/searchOps';
+import { computeSearchView } from '@/utils/searchViewOps';
 import { getSeriesCardMetrics } from '@/utils/sizeOps';
 import { DEFAULT_GROUP_TAG, GROUP_TAGS, getGroupTag, sameSeriesListIgnoringGroupTag } from '@/utils/groupTagOps';
 import { hasGroupFilter, maskToTags, matchesGroupMask, toggleGroupBit } from '@/utils/groupFilterOps';
@@ -102,6 +103,10 @@ export default function HomeScreen() {
     exitDraftDiscard,
     seriesSize,
     chapterSize,
+    searchShowSpecial,
+    searchShowSeries,
+    toggleSearchShowSpecial,
+    toggleSearchShowSeries,
     createRequestCount,
     draftRequestCount,
     draftPanelRequestCount,
@@ -1555,31 +1560,108 @@ export default function HomeScreen() {
   const renderSearchResults = () => {
     if (!searchResults) return null;
     const { matchingSeries, matchingSpecialChapters, matchingRegularChapters, regularHiddenCount } = searchResults;
-    const hasAny =
-      matchingSeries.length > 0 ||
-      matchingSpecialChapters.length > 0 ||
-      matchingRegularChapters.length > 0;
+    const searchView = computeSearchView({
+      specialCount: matchingSpecialChapters.length,
+      seriesCount: matchingSeries.length,
+      regularCount: matchingRegularChapters.length,
+      showSpecial: searchShowSpecial,
+      showSeries: searchShowSeries,
+    });
 
-    if (!hasAny) {
-      return (
-        <View style={styles.emptyState}>
-          <Ionicons name="search-outline" size={64} color="#cbd5e1" />
-          <Text style={styles.emptyTitle}>Không tìm thấy kết quả</Text>
-          <Text style={styles.emptySubtitle}>
-            Không có bộ truyện hoặc tập nào khớp với “{searchQuery}”
-          </Text>
-        </View>
-      );
-    }
+    const renderSearchToggle = (label: string, selected: boolean, onPress: () => void) => (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ selected }}
+        style={[styles.searchFilterToggle, selected && styles.searchFilterToggleOn]}
+        onPress={onPress}>
+        <Ionicons
+          name={selected ? 'eye-outline' : 'eye-off-outline'}
+          size={16}
+          color={selected ? '#ffffff' : '#6366f1'}
+        />
+        <Text style={[styles.searchFilterToggleText, selected && styles.searchFilterToggleTextOn]}>{label}</Text>
+      </Pressable>
+    );
 
     return (
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={styles.searchResultsContent}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag">
-        {matchingSeries.length > 0 && (
+      <>
+        <View style={styles.searchFilterRow}>
+          {renderSearchToggle('Tập đặc biệt', searchShowSpecial, toggleSearchShowSpecial)}
+          {renderSearchToggle('Bộ truyện', searchShowSeries, toggleSearchShowSeries)}
+        </View>
+        {searchView.showEmpty ? (
+          <View style={styles.emptyState}>
+            <Ionicons name="search-outline" size={64} color="#cbd5e1" />
+            <Text style={styles.emptyTitle}>Không tìm thấy kết quả</Text>
+            <Text style={styles.emptySubtitle}>
+              Không có bộ truyện hoặc tập nào khớp với “{searchQuery}”
+            </Text>
+          </View>
+        ) : (
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={styles.searchResultsContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag">
+        {searchView.bothOff && (
+          <Text style={styles.searchBothOffHint}>Đang tắt "Tập đặc biệt" và "Bộ truyện"</Text>
+        )}
+        {searchView.showSpecialBlock && (
+          <>
+            <Text style={styles.searchSectionTitle}>Tập đặc biệt ({matchingSpecialChapters.length})</Text>
+            <View style={styles.searchChapterList}>
+              {matchingSpecialChapters.map(({ series, chapter }) => {
+                const touched = pendingTouched.chapters.get(series.id);
+                const isTouched = touched?.specialIds.has(chapter.id) ?? false;
+                return (
+                  <View
+                    key={chapter.id}
+                    style={[
+                      styles.searchChapterRow,
+                      chapter.status === 'owned' && styles.searchChapterRowOwned,
+                    ]}>
+                    <Pressable
+                      style={styles.searchChapterRowLeft}
+                      onPress={() => openSeriesOrGroup(series.id)}>
+                      <Ionicons
+                        name={chapter.status === 'owned' ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={18}
+                        color={chapter.status === 'owned' ? STATUS_COLORS.owned : STATUS_COLORS.missing}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.searchChapterName} numberOfLines={2}>{chapter.name}</Text>
+                        <Text style={styles.searchChapterSeries}>{series.name}</Text>
+                        {pathTextFor(series.id) ? (
+                          <Text style={styles.searchSeriesPath} numberOfLines={1}>{pathTextFor(series.id)}</Text>
+                        ) : null}
+                      </View>
+                    </Pressable>
+                    <Pressable
+                      style={[
+                        styles.searchChapterStatusCell,
+                        chapter.status === 'owned' && styles.searchChapterStatusOwned,
+                      ]}
+                      onPress={() => handleToggleSpecialChapterInSearch(series.id, chapter.id)}
+                      hitSlop={8}>
+                      <Text
+                        style={[
+                          styles.searchChapterStatusText,
+                          chapter.status === 'owned' && styles.searchChapterStatusTextOwned,
+                        ]}>
+                        {chapter.status === 'owned' ? 'Đã có' : 'Chưa có'}
+                      </Text>
+                    </Pressable>
+                    {isTouched ? (
+                      <View pointerEvents="none" style={[styles.pendingGoldOverlay, styles.pendingGoldBorder]} />
+                    ) : null}
+                  </View>
+                );
+              })}
+            </View>
+          </>
+        )}
+        {searchView.showSeriesBlock && (
           <>
             <Text style={styles.searchSectionTitle}>Bộ truyện ({matchingSeries.length})</Text>
             <View style={styles.searchSeriesGrid}>
@@ -1658,7 +1740,7 @@ export default function HomeScreen() {
           </>
         )}
 
-        {matchingRegularChapters.length > 0 && (
+        {searchView.showRegularBlock && (
           <>
             <Text style={styles.searchSectionTitle}>Tập thường ({matchingRegularChapters.length})</Text>
             <View style={styles.searchChapterList}>
@@ -1717,62 +1799,9 @@ export default function HomeScreen() {
             )}
           </>
         )}
-
-        {matchingSpecialChapters.length > 0 && (
-          <>
-            <Text style={styles.searchSectionTitle}>Tập đặc biệt ({matchingSpecialChapters.length})</Text>
-            <View style={styles.searchChapterList}>
-              {matchingSpecialChapters.map(({ series, chapter }) => {
-                const touched = pendingTouched.chapters.get(series.id);
-                const isTouched = touched?.specialIds.has(chapter.id) ?? false;
-                return (
-                  <View
-                    key={chapter.id}
-                    style={[
-                      styles.searchChapterRow,
-                      chapter.status === 'owned' && styles.searchChapterRowOwned,
-                    ]}>
-                    <Pressable
-                      style={styles.searchChapterRowLeft}
-                      onPress={() => openSeriesOrGroup(series.id)}>
-                      <Ionicons
-                        name={chapter.status === 'owned' ? 'checkmark-circle' : 'ellipse-outline'}
-                        size={18}
-                        color={chapter.status === 'owned' ? STATUS_COLORS.owned : STATUS_COLORS.missing}
-                      />
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.searchChapterName} numberOfLines={2}>{chapter.name}</Text>
-                        <Text style={styles.searchChapterSeries}>{series.name}</Text>
-                        {pathTextFor(series.id) ? (
-                          <Text style={styles.searchSeriesPath} numberOfLines={1}>{pathTextFor(series.id)}</Text>
-                        ) : null}
-                      </View>
-                    </Pressable>
-                    <Pressable
-                      style={[
-                        styles.searchChapterStatusCell,
-                        chapter.status === 'owned' && styles.searchChapterStatusOwned,
-                      ]}
-                      onPress={() => handleToggleSpecialChapterInSearch(series.id, chapter.id)}
-                      hitSlop={8}>
-                      <Text
-                        style={[
-                          styles.searchChapterStatusText,
-                          chapter.status === 'owned' && styles.searchChapterStatusTextOwned,
-                        ]}>
-                        {chapter.status === 'owned' ? 'Đã có' : 'Chưa có'}
-                      </Text>
-                    </Pressable>
-                    {isTouched ? (
-                      <View pointerEvents="none" style={[styles.pendingGoldOverlay, styles.pendingGoldBorder]} />
-                    ) : null}
-                  </View>
-                );
-              })}
-            </View>
-          </>
-        )}
       </ScrollView>
+        )}
+      </>
     );
   };
 
