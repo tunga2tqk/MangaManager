@@ -1,4 +1,4 @@
-import { compareNames, sortByKey, sortByName, type SortMode } from '../utils/sortOps';
+import { chooseSortOption, compareNames, defaultSortDirection, sortByKey, sortByName, type SortDirection, type SortMode } from '../utils/sortOps';
 
 let passed = 0;
 let failed = 0;
@@ -155,6 +155,64 @@ assert(compareNames('あ', '…') > 0, 'chữ Nhật: "あ" là chữ, "…" là
     result !== input && result[0].chapter.id === 'c2' && result[1].chapter.id === 'c1',
     'sortByKey: sắp theo tên lồng (Tập 2 < Tập 10)',
   );
+}
+
+// SortDirection: 'asc' là chiều mặc định của ABC.
+{
+  const d: SortDirection = 'asc';
+  assert(d === 'asc', 'SortDirection: kiểu "asc" được export');
+  assert(defaultSortDirection('abc') === 'asc', 'defaultSortDirection: abc → asc');
+}
+
+// sortByName desc: đảo hoàn toàn asc, không sửa mảng vào.
+{
+  const input = [
+    { id: 'b', name: 'Zeta' },
+    { id: 'a', name: 'Anpha' },
+    { id: 'c', name: 'Beta' },
+  ];
+  const result = sortByName(input, 'desc');
+  assert(
+    input.length === 3 && input[0].id === 'b' && input[1].id === 'a' && input[2].id === 'c',
+    'sortByName desc: không sửa mảng vào',
+  );
+  assert(result !== input, 'sortByName desc: trả mảng mới');
+  assert(
+    result[0].name === 'Zeta' && result[1].name === 'Beta' && result[2].name === 'Anpha',
+    'sortByName desc: sắp Z→A',
+  );
+}
+
+// Tên trùng desc: phần tie theo id cũng đảo.
+{
+  const make = () => [
+    { id: 'z', name: 'Trùng' },
+    { id: 'a', name: 'Trùng' },
+    { id: 'm', name: 'Trùng' },
+  ];
+  const r = sortByName(make(), 'desc');
+  assert(r.map((x) => x.id).join(',') === 'z,m,a', 'sortByName desc: trùng tên xếp theo id giảm dần');
+}
+
+// sortByKey desc: đảo hoàn toàn, kể cả trường lồng.
+{
+  const input = [
+    { series: { id: 's1', name: 'X' }, chapter: { id: 'c1', name: 'Tập 10' } },
+    { series: { id: 's1', name: 'X' }, chapter: { id: 'c2', name: 'Tập 2' } },
+  ];
+  const result = sortByKey(input, (x) => x.chapter.name, (x) => x.chapter.id, 'desc');
+  assert(
+    result !== input && result[0].chapter.id === 'c1' && result[1].chapter.id === 'c2',
+    'sortByKey desc: Tập 10 trước Tập 2',
+  );
+}
+
+// chooseSortOption: bấm mục đang chọn → đảo chiều.
+{
+  const flipAsc = chooseSortOption('abc', 'asc', 'abc');
+  assert(flipAsc.mode === 'abc' && flipAsc.direction === 'desc', 'chooseSortOption: đang asc bấm abc → desc');
+  const flipDesc = chooseSortOption('abc', 'desc', 'abc');
+  assert(flipDesc.mode === 'abc' && flipDesc.direction === 'asc', 'chooseSortOption: đang desc bấm abc → asc');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

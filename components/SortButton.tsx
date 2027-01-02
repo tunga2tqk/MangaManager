@@ -10,7 +10,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 
-import type { SortMode } from '@/utils/sortOps';
+import { chooseSortOption, type SortDirection, type SortMode } from '@/utils/sortOps';
 
 // Danh sách mục chọn; sau này thêm kiểu ngày thì chỉ cần thêm vào đây.
 const SORT_OPTIONS: { value: SortMode; label: string }[] = [
@@ -18,12 +18,13 @@ const SORT_OPTIONS: { value: SortMode; label: string }[] = [
 ];
 
 interface SortButtonProps {
-  value: SortMode;
-  onChange: (mode: SortMode) => void;
+  mode: SortMode;
+  direction: SortDirection;
+  onChange: (mode: SortMode, direction: SortDirection) => void;
   containerStyle?: StyleProp<ViewStyle>;
 }
 
-export default function SortButton({ value, onChange, containerStyle }: SortButtonProps) {
+export default function SortButton({ mode, direction, onChange, containerStyle }: SortButtonProps) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -40,7 +41,7 @@ export default function SortButton({ value, onChange, containerStyle }: SortButt
         <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
           <Pressable style={styles.menu} onPress={() => {}}>
             {SORT_OPTIONS.map((option) => {
-              const selected = option.value === value;
+              const selected = option.value === mode;
               return (
                 <Pressable
                   key={option.value}
@@ -48,13 +49,16 @@ export default function SortButton({ value, onChange, containerStyle }: SortButt
                   accessibilityState={{ selected }}
                   style={[styles.item, selected && styles.itemSelected]}
                   onPress={() => {
-                    onChange(option.value);
+                    const next = chooseSortOption(mode, direction, option.value);
+                    onChange(next.mode, next.direction);
                     setOpen(false);
                   }}>
                   <Text style={[styles.itemText, selected && styles.itemTextSelected]}>
                     {option.label}
                   </Text>
-                  {selected ? <Ionicons name="checkmark" size={18} color="#4338ca" /> : null}
+                  {selected ? (
+                    <Ionicons name={direction === 'asc' ? 'arrow-up' : 'arrow-down'} size={18} color="#4338ca" />
+                  ) : null}
                 </Pressable>
               );
             })}

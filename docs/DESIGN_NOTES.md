@@ -226,18 +226,24 @@ dẫn file (kèm số dòng gần đúng); chỗ chưa xác minh được đánh
   "Xóa tập này" (index.tsx:1624-1638, :1497-1538); dòng tập thường vẫn "Đã có/Chưa có" (index.tsx:1760-1773).
   `toggleSpecialChapterStatus` còn giữ cho test (utils/chapterOps.ts:8-24).
 - (s) 2027-01-01 (Việc 20a Lát 2): thêm nút sắp xếp dùng chung (components/SortButton.tsx, icon swap-vertical,
-  modal giữa màn hình, mục "ABC"); Trang chủ đặt ở ô giữ chỗ giữa ô tìm kiếm và nút lọc (app/(tabs)/index.tsx toolbar),
-  chi tiết bộ thường đặt giữa nút "Tất cả" và "+", chi tiết bộ lớn một hàng riêng căn phải trên "Bộ nhỏ"
-  (components/MangaDetailModal.tsx). Hai trường settings `homeSortMode`/`detailSortMode` (SortMode, mặc định 'abc',
-  thiếu/sai → 'abc') đọc/ghi cùng cỡ hiển thị qua `parseAppSettings`/`serializeAppSettings` (utils/settingsOps.ts)
-  và `saveSettings` (contexts/AppDataContext.tsx), không nằm trong Export/Sheets. `isLetterBase` chỉ coi chữ thật là chữ:
-  dấu câu/ký hiệu/khoảng trắng ngoài ASCII (U+0080–U+00BF, ×÷, U+2000–U+2BFF, U+3000–U+303F, dấu câu fullwidth,
-  U+FEFF, emoji) là ranh giới đoạn; đ, chữ Latin có dấu, Nhật/Hàn/Trung vẫn là chữ; `sortByName`/`sortByKey` mỗi tên
-  prepare MỘT lần rồi mới sort, không sửa mảng vào (utils/sortOps.ts). Phạm vi áp dụng: homeSortMode → lưới Trang chủ
-  (kể cả lọc tag/nhóm) + kết quả tìm bộ truyện/tập đặc biệt (app/(tabs)/index.tsx); detailSortMode → bộ nhỏ chi tiết,
-  tập đặc biệt chi tiết (MangaDetailModal.tsx), tập đặc biệt lưới form sửa (FormChapterGrid.tsx), bộ nhỏ form sửa
-  (formChildren index.tsx); luôn ABC không nút → thẻ Bộ lọc (FilterModal.tsx) và SeriesPickerModal.tsx; KHÔNG đổi
-  tập thường, kết quả tìm tập thường, lịch sử, Nháp.
+  modal giữa màn hình, mục "ABC"); bấm mục đang chọn → đảo chiều, mục đang chọn hiện mũi tên chiều (arrow-up = A→Z,
+  arrow-down = Z→A), áp dụng rồi đóng bảng (components/SortButton.tsx:52-61). Trang chủ đặt ở ô giữ chỗ giữa ô tìm
+  kiếm và nút lọc (app/(tabs)/index.tsx:1826-1831), chi tiết bộ thường đặt giữa nút "Tất cả" và "+", chi tiết bộ lớn
+  một hàng riêng căn phải trên "Bộ nhỏ" (components/MangaDetailModal.tsx:273-278/:370-375). Settings thêm 4 trường
+  `homeSortMode`/`detailSortMode` (SortMode, mặc định 'abc', thiếu/sai → 'abc') và `homeSortDirection`/`detailSortDirection`
+  (SortDirection 'asc'|'desc', mặc định 'asc', thiếu/sai → 'asc') đọc/ghi cùng cỡ hiển thị qua
+  `parseAppSettings`/`serializeAppSettings` (utils/settingsOps.ts:6-15/:50-80) và `saveSettings` (contexts/AppDataContext.tsx:
+  360-374); setter `setHomeSort`/`setDetailSort` ghi một lần (contexts/AppDataContext.tsx:409-423), không nằm trong
+  Export/Sheets. `sortByName`/`sortByKey` nhận chiều (mặc định 'asc'), 'desc' là đảo hoàn toàn của 'asc' kể cả tie theo id,
+  không sửa mảng vào (utils/sortOps.ts:394-422); `chooseSortOption`/`defaultSortDirection` là hàm thuần chọn mục
+  (utils/sortOps.ts:7-37, thêm mục ngày mặc định 'desc' sau này chỉ sửa SortMode + SORT_MODE_DEFAULT_DIRECTION + SORT_OPTIONS).
+  `isLetterBase` chỉ coi chữ thật là chữ: dấu câu/ký hiệu/khoảng trắng ngoài ASCII (U+0080–U+00BF, ×÷, U+2000–U+2BFF,
+  U+3000–U+303F, dấu câu fullwidth, U+FEFF, emoji) là ranh giới đoạn; đ, chữ Latin có dấu, Nhật/Hàn/Trung vẫn là chữ;
+  `sortByName`/`sortByKey` mỗi tên prepare MỘT lần rồi mới sort. Phạm vi áp dụng: homeSortMode/homeSortDirection → lưới
+  Trang chủ (kể cả lọc tag/nhóm) + kết quả tìm bộ truyện/tập đặc biệt (app/(tabs)/index.tsx:734/:747/:756);
+  detailSortMode/detailSortDirection → bộ nhỏ chi tiết (index.tsx:271), tập đặc biệt chi tiết (MangaDetailModal.tsx:186),
+  tập đặc biệt lưới form sửa (FormChapterGrid.tsx:71), bộ nhỏ form sửa (formChildren index.tsx:229); luôn ABC không nút →
+  thẻ Bộ lọc (FilterModal.tsx) và SeriesPickerModal.tsx; KHÔNG đổi tập thường, kết quả tìm tập thường, lịch sử, Nháp.
 
 
 

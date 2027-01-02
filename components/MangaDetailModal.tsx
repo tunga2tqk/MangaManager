@@ -7,7 +7,7 @@ import { SCREEN_WIDTH } from '@/constants/layout';
 import { PENDING_GOLD } from '@/styles/homeStyles';
 import type { Chapter, GroupTag, MangaSeries } from '@/types';
 import { GROUP_TAGS, getGroupTag } from '@/utils/groupTagOps';
-import { sortByName, type SortMode } from '@/utils/sortOps';
+import { sortByName, type SortDirection, type SortMode } from '@/utils/sortOps';
 import {
   getChapterGridMetrics,
   getLongestLabelLen,
@@ -46,7 +46,8 @@ interface MangaDetailModalProps {
   onChapterPress: (number: number) => void;
   onSpecialPress: (id: string) => void;
   sortMode: SortMode;
-  onSortModeChange: (mode: SortMode) => void;
+  sortDirection: SortDirection;
+  onSortChange: (mode: SortMode, direction: SortDirection) => void;
   highlightedChapterNumbers?: ReadonlySet<number> | number[];
   highlightedSpecialIds?: ReadonlySet<string> | string[];
 }
@@ -157,7 +158,8 @@ export default function MangaDetailModal({
   onChapterPress,
   onSpecialPress,
   sortMode,
-  onSortModeChange,
+  sortDirection,
+  onSortChange,
   highlightedChapterNumbers = [],
   highlightedSpecialIds = [],
 }: MangaDetailModalProps) {
@@ -181,7 +183,7 @@ export default function MangaDetailModal({
     ? specialChapters.filter((chapter) => highlightedSpecialIdSet.has(chapter.id))
     : filterByChapterFilter(specialChapters, effectiveFilter);
   const visibleSpecialChapters =
-    sortMode === 'abc' ? sortByName(filteredSpecialChapters) : filteredSpecialChapters;
+    sortMode === 'abc' ? sortByName(filteredSpecialChapters, sortDirection) : filteredSpecialChapters;
 
   // Độ dài nhãn dài nhất của số tập của bộ (tính MỘT lần cho cả bộ).
   const chapterLabelLen = useMemo(
@@ -269,8 +271,9 @@ export default function MangaDetailModal({
           })}
           <View style={styles.sortButtonWrapper}>
             <SortButton
-              value={sortMode}
-              onChange={onSortModeChange}
+              mode={sortMode}
+              direction={sortDirection}
+              onChange={onSortChange}
               containerStyle={styles.sortButtonDetail}
             />
           </View>
@@ -365,8 +368,9 @@ export default function MangaDetailModal({
             {isGroup && (
               <View style={styles.childrenSortRow}>
                 <SortButton
-                  value={sortMode}
-                  onChange={onSortModeChange}
+                  mode={sortMode}
+                  direction={sortDirection}
+                  onChange={onSortChange}
                   containerStyle={styles.sortButtonDetail}
                 />
               </View>

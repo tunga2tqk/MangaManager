@@ -111,8 +111,10 @@ export default function HomeScreen() {
     toggleSearchShowSeries,
     homeSortMode,
     detailSortMode,
-    setHomeSortMode,
-    setDetailSortMode,
+    homeSortDirection,
+    detailSortDirection,
+    setHomeSort,
+    setDetailSort,
     createRequestCount,
     draftRequestCount,
     draftPanelRequestCount,
@@ -224,8 +226,8 @@ export default function HomeScreen() {
       const s = seriesList.find((x) => x.id === id);
       if (s && !result.some((r) => r.id === id)) result.push(s);
     }
-    return sortByName(result);
-  }, [editingSeriesId, seriesList, formRemovedChildIds, formAddedChildIds]);
+    return sortByName(result, detailSortDirection);
+  }, [editingSeriesId, seriesList, formRemovedChildIds, formAddedChildIds, detailSortDirection]);
 
   // Bộ đủ điều kiện làm cha (trừ chính nó và mọi con cháu, kể cả con đang thêm trong nháp).
   const parentCandidates = useMemo(() => {
@@ -266,8 +268,8 @@ export default function HomeScreen() {
 
   const detailChildren = useMemo(() => {
     if (!selectedId) return [] as MangaSeries[];
-    return sortByName(getChildren(selectedId));
-  }, [selectedId, seriesList]);
+    return sortByName(getChildren(selectedId), detailSortDirection);
+  }, [selectedId, seriesList, detailSortDirection]);
 
   // Các id cần viền vàng trên lưới: bộ bị chạm + mọi tổ tiên (để bộ gốc sáng khi hậu duệ bị chạm).
   const touchedHighlightIds = useMemo(
@@ -729,8 +731,8 @@ export default function HomeScreen() {
       // Không lọc: chỉ hiện bộ cấp gốc.
       return !series.parentId;
     });
-    return homeSortMode === 'abc' ? sortByName(filtered) : filtered;
-  }, [seriesList, tagFilter, selectedFilterTags, filterMatchMode, selectedGroupMask, homeSortMode]);
+    return homeSortMode === 'abc' ? sortByName(filtered, homeSortDirection) : filtered;
+  }, [seriesList, tagFilter, selectedFilterTags, filterMatchMode, selectedGroupMask, homeSortMode, homeSortDirection]);
 
   // Enhanced search results: matching series + matching special chapters + matching regular chapters (by number).
   const searchResults = useMemo(() => {
@@ -742,7 +744,7 @@ export default function HomeScreen() {
       series.name.toLowerCase().includes(query),
     );
     const matchingSeries =
-      homeSortMode === 'abc' ? sortByName(rawMatchingSeries) : rawMatchingSeries;
+      homeSortMode === 'abc' ? sortByName(rawMatchingSeries, homeSortDirection) : rawMatchingSeries;
 
     const rawMatchingSpecialChapters = seriesList.flatMap((series) =>
       (series.specialChapters || [])
@@ -751,7 +753,7 @@ export default function HomeScreen() {
     );
     const matchingSpecialChapters =
       homeSortMode === 'abc'
-        ? sortByKey(rawMatchingSpecialChapters, (x) => x.chapter.name, (x) => x.chapter.id)
+        ? sortByKey(rawMatchingSpecialChapters, (x) => x.chapter.name, (x) => x.chapter.id, homeSortDirection)
         : rawMatchingSpecialChapters;
 
     // Khối bổ sung: tìm tập thường theo số. Không thay thế tìm tên ở trên.
@@ -772,7 +774,7 @@ export default function HomeScreen() {
     }
 
     return { matchingSeries, matchingSpecialChapters, matchingRegularChapters, regularHiddenCount };
-  }, [seriesList, searchQuery, homeSortMode]);
+  }, [seriesList, searchQuery, homeSortMode, homeSortDirection]);
 
   const selectedSeries = useMemo(
     () => seriesList.find((s) => s.id === selectedId) ?? null,
@@ -1822,8 +1824,9 @@ export default function HomeScreen() {
 
         {/* Nút sắp xếp thay chỗ giữ (flex 1, cao 48) để ô tìm kiếm và nút lọc giữ nguyên kích thước. */}
         <SortButton
-          value={homeSortMode}
-          onChange={setHomeSortMode}
+          mode={homeSortMode}
+          direction={homeSortDirection}
+          onChange={setHomeSort}
           containerStyle={styles.filterButton}
         />
 
@@ -1971,7 +1974,8 @@ export default function HomeScreen() {
               onChapterPress={handleOpenQuantityModalForChapter}
               onSpecialPress={handleOpenQuantityModalForSpecial}
               sortMode={detailSortMode}
-              onSortModeChange={setDetailSortMode}
+              sortDirection={detailSortDirection}
+              onSortChange={setDetailSort}
               highlightedChapterNumbers={detailHighlight.chapterNumbers}
               highlightedSpecialIds={detailHighlight.specialIds}
             />
@@ -2152,6 +2156,7 @@ export default function HomeScreen() {
                       overrides={formOverrides}
                       chapterSize={chapterSize}
                       sortMode={detailSortMode}
+                      sortDirection={detailSortDirection}
                       onToggleRegular={handleToggleRegularOverride}
                       onToggleSpecial={handleToggleSpecialOverride}
                       onSetRegular={handleSetRegularOverride}

@@ -24,7 +24,7 @@ import { buildExportJsonContent } from '@/utils/exportOps';
 import { classifySheetsResponse, interpretBackupResponse, isRestorePayloadOk } from '@/utils/sheetsResponse';
 import { parseAppSettings, serializeAppSettings } from '@/utils/settingsOps';
 import { clampLevel, DEFAULT_LEVEL } from '@/utils/sizeOps';
-import type { SortMode } from '@/utils/sortOps';
+import type { SortDirection, SortMode } from '@/utils/sortOps';
 
 const BACKUP_SETTINGS_FILE =
   FileSystem.documentDirectory + 'mangamanager-backup-settings.json';
@@ -101,8 +101,10 @@ interface AppDataContextValue {
   toggleSearchShowSeries: () => void;
   homeSortMode: SortMode;
   detailSortMode: SortMode;
-  setHomeSortMode: (mode: SortMode) => void;
-  setDetailSortMode: (mode: SortMode) => void;
+  homeSortDirection: SortDirection;
+  detailSortDirection: SortDirection;
+  setHomeSort: (mode: SortMode, direction: SortDirection) => void;
+  setDetailSort: (mode: SortMode, direction: SortDirection) => void;
   createRequestCount: number;
   requestCreateSeries: () => void;
   draftRequestCount: number;
@@ -290,8 +292,12 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const searchShowSeriesRef = useRef(true);
   const [homeSortMode, setHomeSortModeState] = useState<SortMode>('abc');
   const [detailSortMode, setDetailSortModeState] = useState<SortMode>('abc');
+  const [homeSortDirection, setHomeSortDirectionState] = useState<SortDirection>('asc');
+  const [detailSortDirection, setDetailSortDirectionState] = useState<SortDirection>('asc');
   const homeSortModeRef = useRef<SortMode>('abc');
   const detailSortModeRef = useRef<SortMode>('abc');
+  const homeSortDirectionRef = useRef<SortDirection>('asc');
+  const detailSortDirectionRef = useRef<SortDirection>('asc');
   // Chuỗi ghi settings tuần tự: mỗi lần ghi chờ lần trước xong, không bao giờ ghi song song.
   const writeChainRef = useRef<Promise<void>>(Promise.resolve());
   const [backupEndpoint, setBackupEndpoint] = useState(DEFAULT_BACKUP_ENDPOINT);
@@ -325,12 +331,16 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         searchShowSeriesRef.current = parsed.searchShowSeries;
         homeSortModeRef.current = parsed.homeSortMode;
         detailSortModeRef.current = parsed.detailSortMode;
+        homeSortDirectionRef.current = parsed.homeSortDirection;
+        detailSortDirectionRef.current = parsed.detailSortDirection;
         setSeriesSize(parsed.seriesSize);
         setChapterSize(parsed.chapterSize);
         setSearchShowSpecial(parsed.searchShowSpecial);
         setSearchShowSeries(parsed.searchShowSeries);
         setHomeSortModeState(parsed.homeSortMode);
         setDetailSortModeState(parsed.detailSortMode);
+        setHomeSortDirectionState(parsed.homeSortDirection);
+        setDetailSortDirectionState(parsed.detailSortDirection);
 
         const storedExportDir = await AsyncStorage.getItem(EXPORT_DIR_URI_KEY).catch(() => null);
         setHasSavedExportDir(!!storedExportDir);
@@ -359,6 +369,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
             searchShowSeries: searchShowSeriesRef.current,
             homeSortMode: homeSortModeRef.current,
             detailSortMode: detailSortModeRef.current,
+            homeSortDirection: homeSortDirectionRef.current,
+            detailSortDirection: detailSortDirectionRef.current,
           }),
         ),
       );
@@ -394,15 +406,19 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     saveSettings();
   };
 
-  const setHomeSortMode = (mode: SortMode) => {
+  const setHomeSort = (mode: SortMode, direction: SortDirection) => {
     homeSortModeRef.current = mode;
+    homeSortDirectionRef.current = direction;
     setHomeSortModeState(mode);
+    setHomeSortDirectionState(direction);
     saveSettings();
   };
 
-  const setDetailSortMode = (mode: SortMode) => {
+  const setDetailSort = (mode: SortMode, direction: SortDirection) => {
     detailSortModeRef.current = mode;
+    detailSortDirectionRef.current = direction;
     setDetailSortModeState(mode);
+    setDetailSortDirectionState(direction);
     saveSettings();
   };
 
@@ -842,8 +858,10 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     toggleSearchShowSeries,
     homeSortMode,
     detailSortMode,
-    setHomeSortMode,
-    setDetailSortMode,
+    homeSortDirection,
+    detailSortDirection,
+    setHomeSort,
+    setDetailSort,
     createRequestCount,
     requestCreateSeries,
     draftRequestCount,

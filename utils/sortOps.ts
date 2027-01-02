@@ -6,6 +6,36 @@
 
 export type SortMode = 'abc';
 
+/** Chiều sắp xếp: 'asc' = tăng (A→Z), 'desc' = giảm (Z→A). */
+export type SortDirection = 'asc' | 'desc';
+
+/** Chiều mặc định của từng mục sắp xếp; sau này thêm mục ngày chỉ cần thêm 'date': 'desc'. */
+const SORT_MODE_DEFAULT_DIRECTION: Readonly<Record<SortMode, SortDirection>> = {
+  abc: 'asc',
+};
+
+/** Chiều mặc định của một mục (mục chưa khai báo → 'asc'). */
+export function defaultSortDirection(mode: SortMode): SortDirection {
+  return SORT_MODE_DEFAULT_DIRECTION[mode] ?? 'asc';
+}
+
+/**
+ * Tính lựa chọn khi bấm một mục sắp xếp:
+ * - bấm mục đang chọn → đảo chiều;
+ * - bấm mục khác → mục đó với chiều mặc định của nó.
+ * Hàm thuần, không sửa tham số vào.
+ */
+export function chooseSortOption(
+  currentMode: SortMode,
+  currentDirection: SortDirection,
+  clickedMode: SortMode,
+): { mode: SortMode; direction: SortDirection } {
+  if (clickedMode === currentMode) {
+    return { mode: clickedMode, direction: currentDirection === 'asc' ? 'desc' : 'asc' };
+  }
+  return { mode: clickedMode, direction: defaultSortDirection(clickedMode) };
+}
+
 /** Xếp hạng thanh điệu: ngang < huyền < hỏi < ngã < sắc < nặng. */
 const TONE_NONE = 0;
 const TONE_HUYEN = 1;
@@ -365,13 +395,15 @@ export function compareNames(a: string, b: string): number {
  * Sắp xếp danh sách theo tên, trả MẢNG MỚI, không sửa mảng vào.
  * Mỗi tên chỉ prepare MỘT lần rồi mới sort; tên bằng nhau (comparePrepared = 0) thì so id
  * để kết quả không phụ thuộc thứ tự đầu vào. getName/getId cho phép tên/id nằm ở trường lồng.
+ * 'desc' là đảo hoàn toàn của 'asc' (kể cả phần tie theo id).
  */
 export function sortByKey<T>(
   list: readonly T[],
   getName: (item: T) => string,
   getId: (item: T) => string,
+  direction: SortDirection = 'asc',
 ): T[] {
-  return list
+  const sorted = list
     .map((item) => ({ item, prepared: prepare(getName(item)), id: getId(item) }))
     .sort((a, b) => {
       const d = comparePrepared(a.prepared, b.prepared);
@@ -379,8 +411,12 @@ export function sortByKey<T>(
       return compareNfc(a.id, b.id);
     })
     .map((entry) => entry.item);
+  return direction === 'desc' ? sorted.reverse() : sorted;
 }
 
-export function sortByName<T extends { id: string; name: string }>(list: readonly T[]): T[] {
-  return sortByKey(list, (item) => item.name, (item) => item.id);
+export function sortByName<T extends { id: string; name: string }>(
+  list: readonly T[],
+  direction: SortDirection = 'asc',
+): T[] {
+  return sortByKey(list, (item) => item.name, (item) => item.id, direction);
 }

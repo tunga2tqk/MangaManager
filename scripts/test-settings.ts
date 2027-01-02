@@ -27,6 +27,8 @@ function assert(condition: boolean, label: string): void {
   assert(s.searchShowSeries === true, 'parseAppSettings: null → searchShowSeries = true');
   assert(s.homeSortMode === 'abc', 'parseAppSettings: null → homeSortMode = abc');
   assert(s.detailSortMode === 'abc', 'parseAppSettings: null → detailSortMode = abc');
+  assert(s.homeSortDirection === 'asc', 'parseAppSettings: null → homeSortDirection = asc');
+  assert(s.detailSortDirection === 'asc', 'parseAppSettings: null → detailSortDirection = asc');
 }
 
 // 2. file cũ chỉ có seriesSize/chapterSize → bool mặc định true
@@ -38,6 +40,8 @@ function assert(condition: boolean, label: string): void {
   assert(s.searchShowSeries === true, 'parseAppSettings: file cũ → searchShowSeries = true');
   assert(s.homeSortMode === 'abc', 'parseAppSettings: file cũ → homeSortMode = abc');
   assert(s.detailSortMode === 'abc', 'parseAppSettings: file cũ → detailSortMode = abc');
+  assert(s.homeSortDirection === 'asc', 'parseAppSettings: file cũ → homeSortDirection = asc');
+  assert(s.detailSortDirection === 'asc', 'parseAppSettings: file cũ → detailSortDirection = asc');
 }
 
 // 3. cỡ ngoài khoảng → clampLevel
@@ -77,6 +81,8 @@ function assert(condition: boolean, label: string): void {
     searchShowSeries: true,
     homeSortMode: 'abc',
     detailSortMode: 'abc',
+    homeSortDirection: 'asc',
+    detailSortDirection: 'desc',
   };
   const round = parseAppSettings(serializeAppSettings(input));
   assert(
@@ -87,6 +93,8 @@ function assert(condition: boolean, label: string): void {
   assert(round.searchShowSeries === true, 'serialize→parse: giữ searchShowSeries = true');
   assert(round.homeSortMode === 'abc', 'serialize→parse: giữ homeSortMode = abc');
   assert(round.detailSortMode === 'abc', 'serialize→parse: giữ detailSortMode = abc');
+  assert(round.homeSortDirection === 'asc', 'serialize→parse: giữ homeSortDirection = asc');
+  assert(round.detailSortDirection === 'desc', 'serialize→parse: giữ detailSortDirection = desc');
 }
 
 // 8. serialize trả object phẳng đủ 6 trường
@@ -94,8 +102,8 @@ function assert(condition: boolean, label: string): void {
   const out = serializeAppSettings(DEFAULT_APP_SETTINGS);
   assert(
     'seriesSize' in out && 'chapterSize' in out && 'searchShowSpecial' in out && 'searchShowSeries' in out &&
-      'homeSortMode' in out && 'detailSortMode' in out,
-    'serializeAppSettings: đủ 6 trường',
+      'homeSortMode' in out && 'detailSortMode' in out && 'homeSortDirection' in out && 'detailSortDirection' in out,
+    'serializeAppSettings: đủ 8 trường',
   );
 }
 
@@ -104,6 +112,13 @@ function assert(condition: boolean, label: string): void {
   const s = parseAppSettings({ homeSortMode: 'date', detailSortMode: 123 });
   assert(s.homeSortMode === 'abc', 'parseAppSettings: homeSortMode sai giá trị → abc');
   assert(s.detailSortMode === 'abc', 'parseAppSettings: detailSortMode sai kiểu → abc');
+}
+
+// 10. chiều sắp xếp: giữ 'desc', sai giá trị → mặc định 'asc'
+{
+  const s = parseAppSettings({ homeSortDirection: 'desc', detailSortDirection: 123 });
+  assert(s.homeSortDirection === 'desc', 'parseAppSettings: giữ homeSortDirection = desc');
+  assert(s.detailSortDirection === 'asc', 'parseAppSettings: detailSortDirection sai kiểu → asc');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
